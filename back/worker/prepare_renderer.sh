@@ -15,7 +15,9 @@ LIBRARY="${RENDER_MODULE}_cuda"
 if [ ! -f "$SAVED" ]; then
   echo "Compilation pour le GPU : de 10 à 30 minutes, une seule fois."
   export TORCH_CUDA_ARCH_LIST="$GPU" TORCH_EXTENSIONS_DIR=/tmp/vialo/extensions
-  python -c "from $RENDER_MODULE.cuda._backend import _C; assert _C is not None, 'échec'"
+  LOG="$(mktemp)"
+  python -c "from $RENDER_MODULE.cuda._backend import _C; assert _C is not None, 'échec'" >"$LOG" 2>&1 \
+    || { tail -n 60 "$LOG"; exit 1; }
   cp "$TORCH_EXTENSIONS_DIR/$LIBRARY/$LIBRARY.so" "$SAVED.tmp" && mv "$SAVED.tmp" "$SAVED"
 fi
 

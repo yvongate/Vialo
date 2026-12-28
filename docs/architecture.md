@@ -53,7 +53,7 @@ flowchart LR
 ## AI and probabilistic boundaries
 
 - Les modèles produisent seulement les poses, la profondeur et les splats. Du code déterministe décide des états, des coûts et de la publication.
-- Le modèle de poses est derrière une interface unique (`pose_model.py`) : on peut le remplacer sans toucher au reste.
+- Le modèle de poses est derrière une interface unique (`pose_model.py`), comme le modèle de distances facultatif (`depth_model.py`) : on peut les remplacer sans toucher au reste.
 - Le worker garde des images hors entraînement et mesure le rendu sur elles. Les seuils de publication seront fixés après le premier essai réel.
 - Une scène sous les seuils passe à l'état `rejected` avec une raison lisible. Elle n'est pas publiée.
 
@@ -123,7 +123,7 @@ Versions relevées sur PyPI et npm le 2026-12-25.
 | FastAPI / Pydantic / SQLAlchemy | 0.168.4 / 2.14.4 / 2.1.10 |
 | SQLite | fournie avec Python ; PostgreSQL après le cœur |
 | PyTorch, CUDA | 2.8.0, 12.8 |
-| Modèle de poses, moteur de rendu GPU | figés dans un fichier d'installation, hors de Git |
+| Modèle de poses, modèle de distances, moteur de rendu GPU | figés dans un fichier d'installation, hors de Git |
 | Three.js, affichage des splats | figés dans `front/package.json` |
 | Vite / TypeScript | 8.4.6 / 7.1.2 |
 

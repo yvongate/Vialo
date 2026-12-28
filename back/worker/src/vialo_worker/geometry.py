@@ -6,18 +6,23 @@ Pixels : le coin haut gauche de l'image vaut (0, 0), le centre du premier pixel 
 import numpy as np
 
 
-def grid_to_image_intrinsics(
-    k: np.ndarray, image_size: tuple[int, int], grid_size: tuple[int, int], patch: int = 14
-) -> np.ndarray:
-    """Ramène les intrinsèques de la grille du modèle vers l'image entière.
+def cropped_rows(
+    image_size: tuple[int, int], grid_size: tuple[int, int], patch: int = 14
+) -> tuple[int, int]:
+    """Hauteur de l'image réduite à la largeur de la grille, et lignes coupées en haut.
 
-    Le modèle réduit l'image à la largeur de la grille, puis coupe le haut et le bas.
+    Le modèle de position réduit l'image, puis coupe autant de lignes en haut qu'en bas.
     """
-    width, height = image_size
-    grid_w, grid_h = grid_size
-    resized_h = round(height * (grid_w / width) / patch) * patch
-    top = (resized_h - grid_h) // 2
-    sx, sy = grid_w / width, resized_h / height
+    resized_h = round(image_size[1] * (grid_size[0] / image_size[0]) / patch) * patch
+    return resized_h, (resized_h - grid_size[1]) // 2
+
+
+def grid_to_image_intrinsics(
+    k: np.ndarray, image_size: tuple[int, int], grid_size: tuple[int, int]
+) -> np.ndarray:
+    """Ramène les intrinsèques de la grille du modèle vers l'image entière."""
+    resized_h, top = cropped_rows(image_size, grid_size)
+    sx, sy = grid_size[0] / image_size[0], resized_h / image_size[1]
     to_image = np.array([[1 / sx, 0, 0], [0, 1 / sy, top / sy], [0, 0, 1]])
     return to_image @ k
 

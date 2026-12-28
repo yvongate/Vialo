@@ -11,12 +11,12 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from . import frames, poses
+from . import completion, frames, poses
 from .contracts import Capture, Manifest, Rejected, Report
 from .stages import file_digest, run_stage, stage_key
 
 EXIT_CODES = {"succeeded": 0, "partial": 0, "failed": 1, "rejected": 2}
-STAGES = ("frames", "poses", "splats", "export")
+STAGES = ("frames", "poses", "depth", "splats", "export")
 # Sur le salon d'essai : 28,6 dB pour une bonne scène, 13,4 dB pour une scène effondrée.
 MIN_PSNR_DB = 20.0
 # Ce que chaque qualité change ; les autres réglages gardent leur valeur par défaut.
@@ -64,12 +64,15 @@ def reconstruct(
     quality: str,
     save_dir: Path | None,
     depth_weight: float | None,
+    depth_checkpoint: Path | None,
 ) -> None:
     capture = Capture.model_validate_json((source / "capture.json").read_text(encoding="utf-8"))
     report.capture_id = capture.capture_id
     video = find_video(source)
     if until != "frames":
         checkpoint = require_gpu(checkpoint)  # échoue avant tout calcul inutile
+        if depth_checkpoint and not depth_checkpoint.is_file():
+            raise InvalidInput("Les poids du modèle de distances sont introuvables.")
 
     key = file_digest(video)
 
@@ -90,7 +93,7 @@ def reconstruct(
     if until == "frames":
         return
 
-    from . import export, pose_model, splats  # demandent PyTorch
+    from . import depth_model, export, pose_model, splats  # demandent PyTorch
 
     pose_settings = poses.PoseSettings()
     height = capture.camera_height_m
@@ -103,6 +106,26 @@ def reconstruct(
         ),
     )
     if until == "poses":
+        return
+
+    if depth_checkpoint:
+        completion_settings = completion.CompletionSettings()
+        poses_only = cameras
+        cameras = step(  # mêmes fichiers que l'étape des poses, en plus complet
+            completion.NAME,
+            completion.VERSION,
+            {**asdict(completion_settings), "model": depth_checkpoint.name},
+            lambda out: completion.complete(
+                images,
+                poses_only,
+                out,
+                completion_settings,
+                lambda files: depth_model.predict(files, depth_checkpoint),
+            ),
+        )
+        # Visible tout de suite : l'entraînement qui suit est long.
+        shutil.copyfile(cameras / completion.PREVIEW, output / completion.PREVIEW)
+    if until == "depth":
         return
 
     guidance = {} if depth_weight is None else {"depth_weight": depth_weight}
@@ -130,7 +153,8 @@ def reconstruct(
 
 
 def publish(capture: Capture, exported: Path, trained: Path, output: Path) -> None:
-    """Copie le résultat. manifest.json arrive en dernier : sa présence veut dire complet."""
+    """Copie le résultat. manifest.json arrive en dernier : tant qu'il est absent ou vide,
+    le résultat est incomplet."""
     data = json.loads((exported / "path.json").read_text(encoding="utf-8"))
     manifest = Manifest(
         capture_id=capture.capture_id,
@@ -142,7 +166,10 @@ def publish(capture: Capture, exported: Path, trained: Path, output: Path) -> No
         location=capture.location,
         anonymized=False,
     )
-    (output / "manifest.json").unlink(missing_ok=True)
+    # Vidé, pas supprimé : dans un dossier Drive partagé, un fichier créé par un autre compte
+    # ne peut pas être recréé juste après sa suppression.
+    if (output / "manifest.json").exists():
+        (output / "manifest.json").write_bytes(b"")
     for name in ("scene.spz", "flythrough.mp4"):
         shutil.copyfile(exported / name, output / name)
     shutil.copytree(trained / "previews", output / "previews", dirs_exist_ok=True)
@@ -158,13 +185,23 @@ def run(
     quality: str = "standard",
     save_dir: Path | None = None,
     depth_weight: float | None = None,
+    depth_checkpoint: Path | None = None,
 ) -> Report:
     output.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     report = Report(status="failed", finished_at=datetime.now(UTC))
     try:
         reconstruct(
-            source, output, work, report, checkpoint, until, quality, save_dir, depth_weight
+            source,
+            output,
+            work,
+            report,
+            checkpoint,
+            until,
+            quality,
+            save_dir,
+            depth_weight,
+            depth_checkpoint,
         )
         report.status = "succeeded" if until == "export" else "partial"
     except Rejected as error:
@@ -189,6 +226,9 @@ def main() -> None:
     parser.add_argument("--quality", choices=QUALITIES, default="standard")
     parser.add_argument("--save-dir", type=Path, help="dossier durable : entraînement en cours")
     parser.add_argument("--depth-weight", type=float, help="guidage par les distances, 0 : aucun")
+    parser.add_argument(
+        "--depth-checkpoint", type=Path, help="poids du modèle de distances (facultatif)"
+    )
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -201,6 +241,7 @@ def main() -> None:
         args.quality,
         args.save_dir,
         args.depth_weight,
+        args.depth_checkpoint,
     )
     print(report.model_dump_json(indent=2))
     sys.exit(EXIT_CODES[report.status])

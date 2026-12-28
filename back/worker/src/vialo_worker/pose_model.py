@@ -45,20 +45,23 @@ def predict(images: list[Path], checkpoint: Path) -> dict[str, np.ndarray]:
 def _infer(images: list[Path], checkpoint: Path, dtype, window: int) -> dict[str, np.ndarray]:
     import torch
 
-    from ._pose_engine import PoseNetwork, decode_poses, load_images
+    from .quiet import quiet
 
-    model = PoseNetwork(
-        img_size=GRID,
-        patch_size=PATCH,
-        enable_3d_rope=True,
-        max_frame_num=1024,
-        kv_cache_sliding_window=window,
-        kv_cache_scale_frames=SCALE_FRAMES,
-        kv_cache_cross_frame_special=True,
-        kv_cache_include_scale_frames=True,
-        use_sdpa=True,
-        camera_num_iterations=4,
-    )
+    with quiet():
+        from ._pose_engine import PoseNetwork, decode_poses, load_images
+
+        model = PoseNetwork(
+            img_size=GRID,
+            patch_size=PATCH,
+            enable_3d_rope=True,
+            max_frame_num=1024,
+            kv_cache_sliding_window=window,
+            kv_cache_scale_frames=SCALE_FRAMES,
+            kv_cache_cross_frame_special=True,
+            kv_cache_include_scale_frames=True,
+            use_sdpa=True,
+            camera_num_iterations=4,
+        )
     weights = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True)
     if "model" in weights:
         weights = weights["model"]

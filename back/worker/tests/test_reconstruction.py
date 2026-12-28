@@ -4,6 +4,7 @@ import gzip
 import itertools
 import json
 import struct
+from pathlib import Path
 
 import av
 import cv2
@@ -12,7 +13,7 @@ import pytest
 import torch
 
 from vialo_worker import cli, export, frames, poses, splats
-from vialo_worker.contracts import Rejected
+from vialo_worker.contracts import Capture, Manifest, Rejected
 from vialo_worker.coords import FLIP
 from vialo_worker.depth import DepthGuide
 from vialo_worker.geometry import floor_distance
@@ -297,6 +298,32 @@ def test_worker_refuses_a_bad_scene(tmp_path, monkeypatch):
     assert used == [(30_000, 1.0), (30_000, 0)]
     assert (report.status, report.code) == ("rejected", "low_quality")
     assert not (tmp_path / "out" / "manifest.json").exists()
+
+
+def test_result_replaces_the_previous_one_without_deleting_it(tmp_path, monkeypatch):
+    exported, trained, output = (tmp_path / name for name in ("exported", "trained", "out"))
+    for folder in (exported, trained / "previews", output):
+        folder.mkdir(parents=True)
+    point = {"time_s": 0, "position": (0, 1.5, 0), "quaternion_xyzw": (0, 0, 0, 1)}
+    view = {"path": [point, point], "horizontal_fov_deg": 40, "vertical_fov_deg": 65}
+    (exported / "path.json").write_text(json.dumps(view))
+    (exported / "scene.spz").write_bytes(b"nouvelle scene")
+    capture = Capture(capture_id="00000000-0000-4000-8000-000000000000")
+    manifest = output / "manifest.json"
+    manifest.write_text("ancien")
+
+    def forbidden(self, missing_ok=False):
+        raise AssertionError("un fichier d'un autre compte ne doit pas être supprimé")
+
+    monkeypatch.setattr(Path, "unlink", forbidden)
+    with pytest.raises(FileNotFoundError):  # la vidéo manque : résultat incomplet
+        cli.publish(capture, exported, trained, output)
+    assert manifest.read_bytes() == b""
+
+    (exported / "flythrough.mp4").write_bytes(b"video")
+    cli.publish(capture, exported, trained, output)
+    assert len(Manifest.model_validate_json(manifest.read_text()).path) == 2
+    assert (output / "scene.spz").read_bytes() == b"nouvelle scene"
 
 
 def test_every_quality_uses_known_settings():

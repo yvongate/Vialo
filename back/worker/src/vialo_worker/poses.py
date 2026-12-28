@@ -12,6 +12,7 @@ from . import depth as depth_guide
 from .contracts import Rejected
 from .geometry import (
     consistent_mask,
+    cropped_rows,
     floor_distance,
     grid_to_image_intrinsics,
     level_rotation,
@@ -123,12 +124,10 @@ def estimate(
     }
 
 
-def _grid_colors(path: Path, grid: tuple[int, int], patch: int = 14) -> np.ndarray:
+def _grid_colors(path: Path, grid: tuple[int, int]) -> np.ndarray:
     """Couleurs de l'image vues par le modèle : même réduction et même coupe."""
     image = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
     image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
-    height, width = image.shape[:2]
-    resized_h = round(height * (grid[0] / width) / patch) * patch
-    top = (resized_h - grid[1]) // 2
+    resized_h, top = cropped_rows((image.shape[1], image.shape[0]), grid)
     resized = cv2.resize(image, (grid[0], resized_h), interpolation=cv2.INTER_AREA)
     return resized[top : top + grid[1]]

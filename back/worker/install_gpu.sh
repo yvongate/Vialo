@@ -17,11 +17,14 @@ command -v uv >/dev/null || python3 -m pip install -q uv
 export UV_PYTHON_PREFERENCE=only-managed
 uv venv --clear --python 3.12 --seed "$VENV"
 export VIRTUAL_ENV="$VENV" PATH="$VENV/bin:$PATH"
-install() { uv pip install --python "$VENV/bin/python" "$@"; }
+# -q : sans la liste des paquets. Les erreurs restent affichées.
+install() { uv pip install -q --python "$VENV/bin/python" "$@"; }
 
+echo "Installation de PyTorch..."
 install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorch.org/whl/cu128
 install "setuptools<82" ninja
 
+echo "Installation du compilateur..."
 # Compilateur CUDA de la même version que PyTorch : celui de la machine peut être différent.
 # Archives officielles : le paquet pip de NVIDIA ne contient pas la commande nvcc.
 python - "$VENV/cuda" <<'PY'
@@ -52,11 +55,16 @@ for item, digest in archives.items():
     print("CUDA :", name, version)
 PY
 
-install "$RENDER_MODULE==$RENDER_VERSION" einops safetensors huggingface_hub scipy tqdm Pillow "$HERE"
-# --no-deps : évite opencv-python, en conflit avec la version sans écran du worker.
-install -q --no-deps "$POSE_CODE"
+echo "Installation des modèles et du moteur de rendu..."
+install "$RENDER_MODULE==$RENDER_VERSION" einops safetensors huggingface_hub scipy tqdm Pillow $DEPTH_NEEDS "$HERE"
+# --no-deps : évite opencv-python et un vieux numpy, en conflit avec ceux du worker.
+install --no-deps "$POSE_CODE" "$DEPTH_CODE"
 
 for tool in vialo-worker hf ninja; do
   [ -x "$VENV/bin/$tool" ] || { echo "Installation incomplète : $tool manque dans $VENV" >&2; exit 1; }
 done
-python -c "import torch, torchvision, $RENDER_MODULE, $POSE_MODULE; print('Installation complète, PyTorch', torch.__version__)"
+python -c "
+from vialo_worker.quiet import quiet
+with quiet():
+    import torch, torchvision, $RENDER_MODULE, $POSE_MODULE, vialo_worker._depth_engine
+print('Installation complète, PyTorch', torch.__version__)"

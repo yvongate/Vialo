@@ -29,7 +29,8 @@ INTRO = """# Vialo : reconstruction 3D d'une vidéo
 dans la cellule « Préparation ».
 
 **Guidage** : l'entraînement vérifie aussi les distances, pour des murs plus plats et moins de points
-flottants. Décochez-le pour comparer : chaque choix a son propre fichier de résultat.
+flottants. `complet` ajoute un second modèle, qui voit aussi le haut et le bas de l'image. `simple` et
+`aucun` servent à comparer : chaque choix a son propre fichier de résultat.
 
 Pendant l'entraînement, la ligne « qualité à l'itération… » doit monter. Si elle s'effondre, le
 calcul s'arrête et garde la meilleure version.
@@ -39,7 +40,7 @@ sauvegarde. Ne partagez ni ce notebook ni les résultats : rien n'est flouté.""
 
 PREPARE = """#@title Préparation
 QUALITE = "maximale"  #@param ["maximale", "normale"]
-GUIDAGE = True  #@param {type:"boolean"}
+GUIDAGE = "complet"  #@param ["complet", "simple", "aucun"]
 
 import base64, io, json, os, shutil, subprocess, uuid, zipfile
 from pathlib import Path
@@ -84,14 +85,18 @@ shutil.copyfile(videos[0], source / f"video{videos[0].suffix.lower()}")
 capture = {"schema_version": 1, "capture_id": str(uuid.uuid4()), "camera_height_m": CAMERA_HEIGHT_M}
 (source / "capture.json").write_text(json.dumps(capture))
 quality = {"maximale": "max", "normale": "standard"}[QUALITE]
-(TMP / "env.sh").write_text(f"export STORE='{store}' QUALITY={quality} GUIDE={int(GUIDAGE)}\\n")
-print("Vidéo :", videos[0].name, "| qualité :", QUALITE, "| guidage :", "oui" if GUIDAGE else "non")
+(TMP / "env.sh").write_text(f"export STORE='{store}' QUALITY={quality} GUIDE={GUIDAGE}\\n")
+print("Vidéo :", videos[0].name, "| qualité :", QUALITE, "| guidage :", GUIDAGE)
 print("Résultats dans :", store)"""
 
 INSTALL = """%%bash
 set -e
 [ -x /tmp/vialo/venv/bin/vialo-worker ] || bash /tmp/vialo/worker/install_gpu.sh /tmp/vialo/venv
-bash /tmp/vialo/worker/download_model.sh /tmp/vialo/venv /tmp/vialo/models/pose.pt"""
+source /tmp/vialo/env.sh
+bash /tmp/vialo/worker/download_model.sh /tmp/vialo/venv pose /tmp/vialo/models/pose.pt
+if [ "$GUIDE" = complet ]; then
+  bash /tmp/vialo/worker/download_model.sh /tmp/vialo/venv depth /tmp/vialo/models/depth.safetensors
+fi"""
 
 COMPILE = """%%bash
 set -e
@@ -107,14 +112,20 @@ JOURNAL="$STORE/resultat/journal.txt"  # rangé avec le résultat
 mkdir -p "$WORK" "$STORE/resultat"
 echo "=== $(date) qualité $QUALITY, guidage $GUIDE" >> "$JOURNAL"
 set -o pipefail
+STAGES="frames poses splats export" OPTIONS=(--depth-weight 1)
+if [ "$GUIDE" = aucun ]; then OPTIONS=(--depth-weight 0); fi
+if [ "$GUIDE" = complet ]; then
+  STAGES="frames poses depth splats export"
+  OPTIONS+=(--depth-checkpoint /tmp/vialo/models/depth.safetensors)
+fi
 # Reprise après une coupure : on repart des étapes déjà sauvegardées.
 if [ -z "$(ls -A "$WORK")" ] && [ -f "$STORE/etapes.tar" ]; then tar -xf "$STORE/etapes.tar" -C "$WORK"; fi
-for stage in frames poses splats export; do
+for stage in $STAGES; do
   echo "=== $stage"
   # Tout va dans le journal ; ici, on cache seulement le rapport, affiché plus bas.
   vialo-worker --input /tmp/vialo/input --output "$STORE/resultat" --work "$WORK" \\
     --checkpoint /tmp/vialo/models/pose.pt --until $stage \\
-    --quality "$QUALITY" --depth-weight "$GUIDE" --save-dir "$STORE" 2>&1 \\
+    --quality "$QUALITY" "${OPTIONS[@]}" --save-dir "$STORE" 2>&1 \\
     | tee -a "$JOURNAL" | sed -u '/^[{} ]/d' || break
   tar -cf "$STORE/etapes.tmp" -C "$WORK" . && mv "$STORE/etapes.tmp" "$STORE/etapes.tar"
   # L'étape entière est sauvegardée : l'entraînement en cours ne sert plus.
@@ -143,7 +154,10 @@ if report["status"] == "succeeded":
     command = ["ffmpeg", "-y", "-v", "error", "-i", str(result / "flythrough.mp4")]
     subprocess.run([*command, "-vf", "scale=400:-2", str(light)], check=True)
     display(Video(str(light), embed=True))
-    name = "vialo-resultat-guide" if GUIDAGE else "vialo-resultat-sans-guide"
+    if GUIDAGE == "complet":
+        print("Distances : la photo, celles qu'on avait, celles d'aujourd'hui. Noir : inconnu.")
+        display(Image(str(result / "distances.jpg"), width=600))
+    name = f"vialo-resultat-{GUIDAGE}"
     shutil.make_archive(str(store / name), "zip", result)
     print("À télécharger :", store / f"{name}.zip")
 else:
