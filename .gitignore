@@ -1,0 +1,39 @@
+# Vidéos, scènes et modèles : jamais dans Git
+*.mp4
+*.mov
+*.MOV
+*.ply
+*.spz
+*.safetensors
+*.pt
+/data/
+/.cache/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+
+# Réglages propres à un PC
+/uv.toml
+
+# Outils de travail du PC
+/.claude/
+/_bmad/
+/_bmad-output/
+/skills-lock.json
+
+# Paquets extérieurs du worker, propres à ce PC
+/back/worker/third_party.env
+/back/worker/src/vialo_worker/_*_engine.py

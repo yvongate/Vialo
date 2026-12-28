@@ -1,0 +1,36 @@
+[project]
+name = "vialo-worker"
+version = "0.1.0"
+description = "Worker de reconstruction 3D de Vialo : une vidéo en entrée, une scène en sortie."
+requires-python = ">=3.12"
+dependencies = [
+    "av>=19.1",
+    "numpy>=2.2",
+    "opencv-python-headless>=5.1",
+    "pydantic>=2.14",
+]
+
+[project.scripts]
+vialo-worker = "vialo_worker.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.17",
+    "torch==2.8.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vialo_worker"]
+artifacts = ["src/vialo_worker/_*_engine.py"]  # ignorés par Git, mais nécessaires au worker
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

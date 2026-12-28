@@ -1,0 +1,158 @@
+---
+title: "Vialo : architecture du cœur"
+status: final
+created: "2026-12-25"
+updated: "2026-12-26"
+---
+
+# Vialo : architecture du cœur
+
+## Table of Contents
+
+- [Context and inherited invariants](#context-and-inherited-invariants) : but, périmètre, contraintes
+- [Design paradigm and boundaries](#design-paradigm-and-boundaries) : les quatre blocs et leurs dépendances
+- [AI and probabilistic boundaries](#ai-and-probabilistic-boundaries) : ce que les modèles décident, contrôles de qualité
+- [Invariants and decisions](#invariants-and-decisions) : règles AD-1 à AD-8
+- [Consistency conventions](#consistency-conventions) : nommage, formats, repère 3D
+- [Stack](#stack) : versions
+- [Structural seed and operations](#structural-seed-and-operations) : dossiers, états, coûts
+- [Explicitly deferred decisions](#explicitly-deferred-decisions) : ce qui attend
+- [Open questions](#open-questions) : ce qui reste à trancher
+
+## Context and inherited invariants
+
+Une personne filme une rue ou un intérieur avec son téléphone, en marchant et en filmant devant elle, puis importe la vidéo. Le serveur Vialo reconstruit la scène en 3D. N'importe qui navigue ensuite dans la scène depuis un navigateur, comme en marchant dans la rue.
+
+- **Périmètre :** import d'une vidéo, reconstruction, navigation avec vue vers l'avant. La capture dans l'application vient plus tard. La carte mondiale, les comptes et la modération sont hors périmètre.
+- **Indépendance :** aucun logiciel tiers à installer ou à piloter. Les bibliothèques sont permises.
+- **Matériel :** le PC de développement n'a pas de GPU NVIDIA. La reconstruction tourne sur un GPU loué.
+
+## Design paradigm and boundaries
+
+Le système est un **pipeline asynchrone par lots** : l'API enregistre une tâche, un worker isolé la traite, la visionneuse lit un résultat statique.
+
+```mermaid
+flowchart LR
+  F["front : import vidéo"] --> A["back/api"]
+  A --> S[("Stockage de fichiers")]
+  A --> Q[("Base + file de tâches")]
+  L["back/launcher"] --> Q
+  L --> W["back/worker (Docker, GPU)"]
+  W --> S
+  V["front : visionneuse"] --> A
+  V --> S
+```
+
+| Bloc | Possède | Ne connaît pas |
+|---|---|---|
+| `front` | import, visionneuse | le worker, l'hébergeur GPU |
+| `back/api` | Capture, Tâche, Scène | PyTorch, le GPU |
+| `back/launcher` | le démarrage et l'arrêt des machines GPU | le contenu de la reconstruction |
+| `back/worker` | la reconstruction | la base, l'API, l'hébergeur |
+
+## AI and probabilistic boundaries
+
+- Les modèles produisent seulement les poses, la profondeur et les splats. Du code déterministe décide des états, des coûts et de la publication.
+- Le modèle de poses est derrière une interface unique (`pose_model.py`) : on peut le remplacer sans toucher au reste.
+- Le worker garde des images hors entraînement et mesure le rendu sur elles. Les seuils de publication seront fixés après le premier essai réel.
+- Une scène sous les seuils passe à l'état `rejected` avec une raison lisible. Elle n'est pas publiée.
+
+## Invariants and decisions
+
+### AD-1 — Le worker est un programme fermé
+- **Binds:** `back/worker`, `back/launcher`
+- **Prevents:** un code lié à RunPod, impossible à tester ailleurs.
+- **Rule:** Le worker lit un dossier d'entrée (`video.*`, `capture.json`) et écrit un dossier de sortie (`scene.*`, `manifest.json`, `report.json`). Le worker n'appelle ni la base, ni l'API, ni l'hébergeur.
+
+### AD-2 — Seul le lanceur connaît l'hébergeur
+- **Binds:** `back/launcher`
+- **Prevents:** une dépendance à un loueur de GPU, une machine oubliée qui facture.
+- **Rule:** Le lanceur prend la tâche dans la file, transfère les fichiers, met à jour l'état de la tâche, impose une durée maximale à chaque tâche et supprime la machine à la fin, même après un échec.
+
+### AD-3 — Pas de floutage pendant le développement, pas de scène publique sans floutage
+- **Binds:** `back/worker`, `back/api`
+- **Prevents:** des visages ou des plaques mis en ligne dans une scène 3D, où ils sont très difficiles à effacer.
+- **Rule:** Le worker ne floute rien pour le moment et écrit `anonymized: false` dans `manifest.json`. L'API ne sert ces scènes qu'en local ou en privé. L'étape de floutage s'insérera entre l'extraction des images et le calcul des poses.
+- **Why:** le floutage n'aide pas à juger la qualité 3D, qui est la première inconnue.
+
+### AD-4 — Étapes reprenables
+- **Binds:** `back/worker`, `back/launcher`
+- **Prevents:** repayer tout le calcul après une panne tardive.
+- **Rule:** Chaque étape écrit dans un dossier temporaire, puis le renomme. Une relance saute les étapes déjà terminées avec les mêmes réglages. Le lanceur copie les étapes terminées vers le stockage de Vialo au fil du calcul, avant toute suppression de la machine, et les rend au worker lors d'une relance.
+
+### AD-5 — Un seul repère 3D publié
+- **Binds:** `back/worker`, `front`
+- **Prevents:** des scènes couchées, en miroir ou à la mauvaise échelle.
+- **Rule:** Le worker travaille en convention OpenCV. Le worker convertit une seule fois, à l'export, vers le repère publié : Y vers le haut, main droite, comme Three.js. `manifest.json` porte le trajet filmé, `scale_source` (`estimated` ou `gps`) et, si elles sont connues, la position GPS et le cap.
+- **Why:** une vidéo importée contient au mieux un point GPS, pas le trajet. Le modèle de poses donne une échelle relative. Le worker estime l'échelle en supposant une caméra à 1,5 m du sol.
+
+### AD-6 — La scène publiée est immuable
+- **Binds:** `back/api`, `front`
+- **Prevents:** une visionneuse qui mélange deux versions.
+- **Rule:** Une nouvelle reconstruction crée une nouvelle Scène. L'API change ensuite la Scène active de la Capture.
+
+### AD-7 — La navigation suit le trajet filmé
+- **Binds:** `front`
+- **Prevents:** un visiteur perdu dans les zones jamais filmées, où l'image se dégrade.
+- **Rule:** La visionneuse déplace le visiteur le long du trajet de `manifest.json` et limite l'écart et l'angle de vue. Le visiteur avance, recule et regarde un peu sur les côtés. Il ne se retourne pas.
+
+### AD-8 — L'import normalise la vidéo
+- **Binds:** `back/api`, `back/worker`
+- **Prevents:** des images couchées, des couleurs fausses ou une cadence irrégulière selon le téléphone.
+- **Rule:** L'API accepte MP4 et MOV, conserve le fichier d'origine intact et refuse une vidéo trop longue avant tout calcul GPU. Le worker applique la rotation, convertit le HDR et lit les horodatages réels des images. La limite est de 60 secondes.
+
+## Consistency conventions
+
+| Concern | Convention |
+|---|---|
+| Identifiants | UUID, générés par l'API |
+| Dates | ISO 8601 en UTC |
+| Champs JSON | `snake_case`, avec `schema_version` dans chaque fichier du worker |
+| États d'une tâche | `queued`, `running`, `succeeded`, `rejected`, `failed` |
+| Unités | mètres (estimés si `scale_source` vaut `estimated`), degrés pour le GPS et les caps |
+| Erreurs de l'API | `code` stable + `message` lisible |
+| Secrets | variables d'environnement, jamais dans Git ni dans l'image Docker |
+| Vidéos et scènes | hors de Git |
+
+## Stack
+
+Versions relevées sur PyPI et npm le 2026-12-25.
+
+| Name | Version |
+|---|---|
+| FastAPI / Pydantic / SQLAlchemy | 0.168.4 / 2.14.4 / 2.1.10 |
+| SQLite | fournie avec Python ; PostgreSQL après le cœur |
+| PyTorch, CUDA | 2.8.0, 12.8 |
+| Modèle de poses, moteur de rendu GPU | figés dans un fichier d'installation, hors de Git |
+| Three.js, affichage des splats | figés dans `front/package.json` |
+| Vite / TypeScript | 8.4.6 / 7.1.2 |
+
+## Structural seed and operations
+
+```text
+front/            import + visionneuse
+back/api/         API et file de tâches
+back/launcher/    local, puis RunPod
+back/worker/      Dockerfile et étapes de reconstruction
+```
+
+- **Environnements :** tout tourne sur le PC, sauf les étapes GPU du worker. Les tests locaux remplacent ces étapes par de faux résultats.
+- **Coût :** une durée maximale par tâche et une seule machine GPU à la fois. Le budget par minute de vidéo attend le premier essai réel.
+- **Suivi :** `report.json` donne la durée de chaque étape, le GPU, la mémoire maximale et les mesures de qualité.
+
+## Explicitly deferred decisions
+
+| Decision | Reprise |
+|---|---|
+| Choix définitif du GPU, budget par minute de vidéo | au premier essai réel, qui mesure durée et coût |
+| Seuils de qualité pour publier | au premier essai réel |
+| RunPod Serverless | quand le worker fonctionne sur une machine louée à la main |
+| Assemblage de longues rues | quand un segment court est de bonne qualité |
+| Capture dans l'application (web ou native), avec trajet GPS | après une première navigation réussie |
+| Floutage, conservation des vidéos originales | avant toute mise en ligne ou tout partage public |
+| Vue dans les deux sens (aller-retour) | quand la vue vers l'avant est de bonne qualité |
+| Carte, comptes, modération, PostgreSQL | après le cœur |
+
+## Open questions
+
+- La reconstruction donne-t-elle une qualité suffisante sur une vidéo de téléphone ? Réponse au premier essai réel, sur un salon ou un autre petit lieu avant une rue.

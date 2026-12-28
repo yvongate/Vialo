@@ -1,0 +1,4 @@
+# Scripts Linux : toujours des fins de ligne Unix, même restaurés sous Windows.
+*.sh text eol=lf
+*.env text eol=lf
+Dockerfile text eol=lf
