@@ -63,6 +63,7 @@ def reconstruct(
     until: str,
     quality: str,
     save_dir: Path | None,
+    depth_weight: float | None,
 ) -> None:
     capture = Capture.model_validate_json((source / "capture.json").read_text(encoding="utf-8"))
     report.capture_id = capture.capture_id
@@ -104,7 +105,8 @@ def reconstruct(
     if until == "poses":
         return
 
-    splat_settings = splats.SplatSettings(**QUALITIES[quality]["splats"])
+    guidance = {} if depth_weight is None else {"depth_weight": depth_weight}
+    splat_settings = splats.SplatSettings(**QUALITIES[quality]["splats"], **guidance)
 
     def train(out: Path) -> dict:
         # Ici, `key` est déjà la clé de l'étape en cours.
@@ -155,12 +157,15 @@ def run(
     until: str = "export",
     quality: str = "standard",
     save_dir: Path | None = None,
+    depth_weight: float | None = None,
 ) -> Report:
     output.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
     report = Report(status="failed", finished_at=datetime.now(UTC))
     try:
-        reconstruct(source, output, work, report, checkpoint, until, quality, save_dir)
+        reconstruct(
+            source, output, work, report, checkpoint, until, quality, save_dir, depth_weight
+        )
         report.status = "succeeded" if until == "export" else "partial"
     except Rejected as error:
         report.status, report.code, report.message = "rejected", error.code, error.message
@@ -183,6 +188,7 @@ def main() -> None:
     parser.add_argument("--until", choices=STAGES, default="export", help="dernière étape")
     parser.add_argument("--quality", choices=QUALITIES, default="standard")
     parser.add_argument("--save-dir", type=Path, help="dossier durable : entraînement en cours")
+    parser.add_argument("--depth-weight", type=float, help="guidage par les distances, 0 : aucun")
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -194,6 +200,7 @@ def main() -> None:
         args.until,
         args.quality,
         args.save_dir,
+        args.depth_weight,
     )
     print(report.model_dump_json(indent=2))
     sys.exit(EXIT_CODES[report.status])

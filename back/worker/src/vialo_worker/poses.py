@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from . import depth as depth_guide
 from .contracts import Rejected
 from .geometry import (
     consistent_mask,
@@ -20,7 +21,7 @@ from .geometry import (
 )
 
 NAME = "poses"
-VERSION = 1
+VERSION = 2
 Predictor = Callable[[list[Path]], dict[str, np.ndarray]]
 
 
@@ -71,9 +72,11 @@ def estimate(
     per_frame = settings.points // count + 1
     minimum = np.percentile(confidence[:, ::4, ::4], settings.min_confidence_percentile)
     points, colors, below, flat, kept = [], [], [], [], []
+    trusted = np.zeros_like(depth)
     for i, path in enumerate(images):
         mask = consistent_mask(i, depth, c2w, k_grid) & (confidence[i] >= minimum)
         kept.append(float(mask.mean()))
+        trusted[i] = np.where(mask, depth[i], 0)
         grid_points = transform(c2w[i], unproject(depth[i], k_grid))
         normals = surface_normals(grid_points)
         choice = np.flatnonzero(mask)
@@ -104,10 +107,14 @@ def estimate(
         points=((points_all - origin) * scale).astype(np.float32),
         colors=np.concatenate(colors),
     )
+    depth_guide.save(out / depth_guide.FILE, trusted * scale, k_grid)
+    # Une image en hauteur est coupée par le modèle : ses bords n'ont pas de distance.
+    seen_height = grid_h / k_grid[1, 1] * k_image[1, 1] / size[1]
     path_m = float(np.linalg.norm(np.diff(c2w[:, :3, 3], axis=0), axis=1).sum())
     return {
         "points": len(points_all),
         "consistent_share": round(float(np.mean(kept)), 3),
+        "guided_image_share": round(float(np.mean(kept) * seen_height), 3),
         "path_length_m": round(path_m, 2),
         "floor_found": floor_found,
         "vertical_fov_deg": round(float(np.degrees(2 * np.arctan(size[1] / 2 / k_image[1, 1]))), 1),

@@ -12,14 +12,18 @@ import torch
 import torch.nn.functional as F
 from torch import Tensor
 
+from .depth import FILE as DEPTH_FILE
+from .depth import DepthGuide
+
 NAME = "splats"
-VERSION = 2
+VERSION = 3
 SH_C0 = 0.28209479177387814
 CHECK_EVERY = 1_000  # itérations entre deux contrôles de la qualité
 MAX_DROP_DB = 3.0  # au-delà, la scène s'effondre : on garde la meilleure version
 
 # (params, vue monde-vers-caméra 4x4, K, largeur, hauteur, degré SH) -> image HxWx3, infos
-# infos["visible"] dit, pour chaque splat, s'il est à l'écran.
+# infos["visible"] : chaque splat est-il à l'écran ? infos["alpha"] : opacité HxW.
+# infos["depth"] : profondeur cumulée HxW ; la vraie distance vaut depth / alpha, en mètres.
 Rasterizer = Callable[[dict[str, Tensor], Tensor, Tensor, int, int, int], tuple[Tensor, dict]]
 
 
@@ -31,6 +35,9 @@ class SplatSettings:
     holdout_every: int = 8
     pose_start: int = 500
     align_steps: int = 60
+    # Guidage par les distances, dix fois plus faible à la fin. 0 le coupe. Pièce d'essai aux murs
+    # unis : 1 réduit d'un tiers les points flottants, 3 n'apporte guère plus et adoucit l'image.
+    depth_weight: float = 1.0
     seed: int = 0
 
 
@@ -70,7 +77,7 @@ class Progress:
 def gpu_rasterizer(params, viewmat, k, width, height, sh_degree):
     from ._render_engine import rasterization
 
-    image, _, info = rasterization(
+    image, alpha, info = rasterization(
         means=params["means"],
         quats=params["quats"],
         scales=torch.exp(params["scales"]),
@@ -82,8 +89,10 @@ def gpu_rasterizer(params, viewmat, k, width, height, sh_degree):
         height=height,
         sh_degree=sh_degree,
         packed=False,
+        render_mode="RGB+D",
     )
-    return image[0], {**info, "visible": (info["radii"][0] > 0).all(-1)}
+    maps = {"depth": image[0, ..., 3], "alpha": alpha[0, ..., 0]}
+    return image[0, ..., :3], {**info, **maps, "visible": (info["radii"][0] > 0).all(-1)}
 
 
 def ssim(a: Tensor, b: Tensor) -> Tensor:
@@ -184,6 +193,8 @@ def train(
     w2c = torch.from_numpy(np.linalg.inv(scene["c2w"])).float().to(device)
     k = torch.from_numpy(scene["k"]).float().to(device)
 
+    guide = DepthGuide.load(poses / DEPTH_FILE, k, (width, height))
+
     held = [i for i in range(count) if i % settings.holdout_every == settings.holdout_every // 2]
     training = [i for i in range(count) if i not in held]
 
@@ -269,6 +280,9 @@ def train(
         image, info = rasterize(params, view, k, width, height, degree)
         image = expose(image, exposures[i])
         loss = 0.8 * F.l1_loss(image, target) + 0.2 * (1 - ssim(image, target))
+        if settings.depth_weight:
+            fade = 0.1 ** (step / settings.iterations)
+            loss = loss + settings.depth_weight * fade * guide.loss(i, info["depth"], info["alpha"])
         # Pénalités sur les seuls splats à l'écran : Adam effacerait vite ceux qu'on ne voit pas.
         visible = info["visible"]
         loss = loss + 0.01 * (torch.sigmoid(params["opacities"]) * visible).mean()
@@ -313,7 +327,9 @@ def train(
             _, info = rasterize(frozen, final_w2c[i], k, width, height, settings.sh_degree)
             seen |= info["visible"]
     frozen = {key: value[seen] for key, value in frozen.items()}
-    metrics = evaluate(frozen, images, held, final_w2c, k, settings, rasterize, out / "previews")
+    metrics = evaluate(
+        frozen, images, held, final_w2c, k, settings, rasterize, guide, out / "previews"
+    )
     metrics["psnr_train"] = round(best_score, 2)
     metrics["best_iteration"] = best_step
     metrics["collapsed"] = collapsed
@@ -335,7 +351,9 @@ def train(
     return metrics
 
 
-def evaluate(params, images, held, w2c, k, settings, rasterize, previews: Path) -> dict:
+def evaluate(
+    params, images, held, w2c, k, settings, rasterize, guide: DepthGuide, previews: Path
+) -> dict:
     """Mesure le rendu sur des images jamais vues.
 
     `raw` : pose brute du modèle. `aligned` : pose et exposition recalées sur l'image, scène figée,
@@ -344,7 +362,7 @@ def evaluate(params, images, held, w2c, k, settings, rasterize, previews: Path) 
     previews.mkdir()
     degree = settings.sh_degree
     height, width = images.shape[1:3]
-    raw, aligned, similarity = [], [], []
+    raw, aligned, similarity, gaps = [], [], [], []
     shown = set(np.linspace(0, len(held) - 1, 8).astype(int).tolist())  # réparties sur le trajet
     for n, i in enumerate(held):
         truth = images[i].to(k.device).float() / 255
@@ -363,7 +381,9 @@ def evaluate(params, images, held, w2c, k, settings, rasterize, previews: Path) 
             optimizer.step()
         with torch.no_grad():
             view = adjusted_view(w2c[i], delta)
-            image = expose(rasterize(params, view, k, width, height, degree)[0], exposure)
+            image, info = rasterize(params, view, k, width, height, degree)
+            gaps.append(guide.gap(i, info["depth"], info["alpha"]))
+            image = expose(image, exposure)
             aligned.append(psnr(image, truth))
             similarity.append(float(ssim(image.clamp(0, 1), truth)))
             if n in shown:
@@ -379,4 +399,5 @@ def evaluate(params, images, held, w2c, k, settings, rasterize, previews: Path) 
         "psnr_holdout_raw": round(float(np.mean(raw)), 2),
         "psnr_holdout_aligned": round(float(np.mean(aligned)), 2),
         "ssim_holdout_aligned": round(float(np.mean(similarity)), 3),
+        "depth_gap_percent": round(float(np.median(gaps)) * 100, 1),
     }

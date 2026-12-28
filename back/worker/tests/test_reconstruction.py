@@ -14,6 +14,7 @@ import torch
 from vialo_worker import cli, export, frames, poses, splats
 from vialo_worker.contracts import Rejected
 from vialo_worker.coords import FLIP
+from vialo_worker.depth import DepthGuide
 from vialo_worker.geometry import floor_distance
 
 HEIGHT = 1.5
@@ -100,6 +101,12 @@ def test_poses_recover_the_metric_room(tmp_path, size):
     points = scene["points"] + [truth[0, 0, 3], 0, truth[0, 2, 3]]
     distance = np.min([np.abs(points[:, a] - p) for a, p in WALLS], axis=0)
     assert np.percentile(distance, 99) < 0.06
+    # Les distances gardées pour l'entraînement collent à la pièce, même si l'image est coupée.
+    guide = DepthGuide.load(tmp_path / "p" / "depth.npz", torch.from_numpy(k).float(), size)
+    assert (guide.depth > 0).float().mean() > 0.5
+    exact = torch.from_numpy(cast(truth[5], k, *size)[0]).float()
+    assert guide.gap(5, exact, torch.ones_like(exact)) < 0.02
+    assert guide.loss(5, exact, torch.ones_like(exact)) < 0.03
 
 
 def test_poses_reject_a_camera_that_only_turns(tmp_path):
@@ -165,7 +172,11 @@ def small_rasterizer(params, viewmat, k, width, height, sh_degree):
     image = (alpha * through) @ color.clamp_min(0)
     visible = torch.zeros(len(params["means"]), dtype=torch.bool)
     visible[keep] = True
-    return image.view(height, width, 3), {"visible": visible}
+    maps = {
+        "depth": ((alpha * through) @ pz).view(height, width),
+        "alpha": (alpha * through).sum(1).view(height, width),
+    }
+    return image.view(height, width, 3), {**maps, "visible": visible}
 
 
 @pytest.fixture(scope="module")
@@ -193,6 +204,21 @@ def test_training_improves_unseen_views(trained):
     assert results[80]["psnr_holdout_raw"] > results[1]["psnr_holdout_raw"] + 2
     assert results[80]["psnr_holdout_aligned"] > 16
     assert len(list((folder / "s80" / "previews").glob("*.jpg"))) == 2
+
+
+def test_distances_take_part_in_the_training(trained, tmp_path, monkeypatch):
+    folder, _ = trained
+    monkeypatch.setattr(DepthGuide, "loss", lambda *args: torch.tensor(float("nan")))
+
+    def train(name, weight):
+        (tmp_path / name).mkdir()
+        settings = splats.SplatSettings(iterations=2, align_steps=1, depth_weight=weight)
+        args = (folder / "f", folder / "p", tmp_path / name, settings, small_rasterizer)
+        return splats.train(*args, "cpu", use_mcmc=False)
+
+    with pytest.raises(RuntimeError, match="instable"):
+        train("guided", 1.0)
+    assert 0 < train("free", 0.0)["depth_gap_percent"] < 100
 
 
 def test_interrupted_training_resumes_from_its_last_save(trained, tmp_path):
@@ -258,8 +284,17 @@ def test_worker_refuses_a_bad_scene(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "require_gpu", lambda checkpoint: tmp_path / "pose.pt")
     monkeypatch.setattr(frames, "extract", lambda *args: {})
     monkeypatch.setattr(poses, "estimate", lambda *args: {})
-    monkeypatch.setattr(splats, "train", lambda *args, **kw: {"psnr_holdout_aligned": 13.4})
-    report = cli.run(tmp_path / "in", tmp_path / "out", tmp_path / "work", quality="max")
+    used = []
+
+    def train(images, cameras, out, settings, **kw):
+        used.append((settings.iterations, settings.depth_weight))
+        return {"psnr_holdout_aligned": 13.4}
+
+    monkeypatch.setattr(splats, "train", train)
+    folders = tmp_path / "in", tmp_path / "out", tmp_path / "work"
+    report = cli.run(*folders, quality="max")
+    cli.run(*folders, quality="max", depth_weight=0)
+    assert used == [(30_000, 1.0), (30_000, 0)]
     assert (report.status, report.code) == ("rejected", "low_quality")
     assert not (tmp_path / "out" / "manifest.json").exists()
 

@@ -14,8 +14,8 @@ Entrée : `video.mp4` ou `video.mov`, et `capture.json` (exemple : `{"schema_ver
 | Étape | GPU | Rôle |
 |---|---|---|
 | `frames` | non | images nettes, redressées, HDR converti |
-| `poses` | oui | positions de caméra et profondeur, mise d'aplomb, échelle en mètres |
-| `splats` | oui | entraînement, mesure sur des images jamais vues |
+| `poses` | oui | positions de caméra et distances, mise d'aplomb, échelle en mètres |
+| `splats` | oui | entraînement guidé par les couleurs et les distances, mesure sur des images jamais vues |
 | `export` | oui | `scene.spz`, `manifest.json`, vidéo de contrôle `flythrough.mp4` |
 
 Les étapes GPU demandent Linux, `install_gpu.sh` et les poids du modèle de position (`download_model.sh`, puis `--checkpoint`).

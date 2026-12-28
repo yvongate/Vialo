@@ -28,6 +28,9 @@ INTRO = """# Vialo : reconstruction 3D d'une vidéo
 **Qualité** : `maximale` demande environ 2 h de calcul, `normale` environ 30 min. Le choix se fait
 dans la cellule « Préparation ».
 
+**Guidage** : l'entraînement vérifie aussi les distances, pour des murs plus plats et moins de points
+flottants. Décochez-le pour comparer : chaque choix a son propre fichier de résultat.
+
 Pendant l'entraînement, la ligne « qualité à l'itération… » doit monter. Si elle s'effondre, le
 calcul s'arrête et garde la meilleure version.
 
@@ -36,6 +39,7 @@ sauvegarde. Ne partagez ni ce notebook ni les résultats : rien n'est flouté.""
 
 PREPARE = """#@title Préparation
 QUALITE = "maximale"  #@param ["maximale", "normale"]
+GUIDAGE = True  #@param {type:"boolean"}
 
 import base64, io, json, os, shutil, subprocess, uuid, zipfile
 from pathlib import Path
@@ -80,8 +84,9 @@ shutil.copyfile(videos[0], source / f"video{videos[0].suffix.lower()}")
 capture = {"schema_version": 1, "capture_id": str(uuid.uuid4()), "camera_height_m": CAMERA_HEIGHT_M}
 (source / "capture.json").write_text(json.dumps(capture))
 quality = {"maximale": "max", "normale": "standard"}[QUALITE]
-(TMP / "env.sh").write_text(f"export STORE='{store}' QUALITY={quality}\\n")
-print("Vidéo :", videos[0].name, "| qualité :", QUALITE, "| résultats dans :", store)"""
+(TMP / "env.sh").write_text(f"export STORE='{store}' QUALITY={quality} GUIDE={int(GUIDAGE)}\\n")
+print("Vidéo :", videos[0].name, "| qualité :", QUALITE, "| guidage :", "oui" if GUIDAGE else "non")
+print("Résultats dans :", store)"""
 
 INSTALL = """%%bash
 set -e
@@ -100,7 +105,7 @@ export CUDA_VISIBLE_DEVICES=0 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True P
 WORK=/tmp/vialo/work
 JOURNAL="$STORE/resultat/journal.txt"  # rangé avec le résultat
 mkdir -p "$WORK" "$STORE/resultat"
-echo "=== $(date) qualité $QUALITY" >> "$JOURNAL"
+echo "=== $(date) qualité $QUALITY, guidage $GUIDE" >> "$JOURNAL"
 set -o pipefail
 # Reprise après une coupure : on repart des étapes déjà sauvegardées.
 if [ -z "$(ls -A "$WORK")" ] && [ -f "$STORE/etapes.tar" ]; then tar -xf "$STORE/etapes.tar" -C "$WORK"; fi
@@ -109,7 +114,7 @@ for stage in frames poses splats export; do
   # Tout va dans le journal ; ici, on cache seulement le rapport, affiché plus bas.
   vialo-worker --input /tmp/vialo/input --output "$STORE/resultat" --work "$WORK" \\
     --checkpoint /tmp/vialo/models/pose.pt --until $stage \\
-    --quality "$QUALITY" --save-dir "$STORE" 2>&1 \\
+    --quality "$QUALITY" --depth-weight "$GUIDE" --save-dir "$STORE" 2>&1 \\
     | tee -a "$JOURNAL" | sed -u '/^[{} ]/d' || break
   tar -cf "$STORE/etapes.tmp" -C "$WORK" . && mv "$STORE/etapes.tmp" "$STORE/etapes.tar"
   # L'étape entière est sauvegardée : l'entraînement en cours ne sert plus.
@@ -138,8 +143,9 @@ if report["status"] == "succeeded":
     command = ["ffmpeg", "-y", "-v", "error", "-i", str(result / "flythrough.mp4")]
     subprocess.run([*command, "-vf", "scale=400:-2", str(light)], check=True)
     display(Video(str(light), embed=True))
-    shutil.make_archive(str(store / "vialo-resultat"), "zip", result)
-    print("À télécharger :", store / "vialo-resultat.zip")
+    name = "vialo-resultat-guide" if GUIDAGE else "vialo-resultat-sans-guide"
+    shutil.make_archive(str(store / name), "zip", result)
+    print("À télécharger :", store / f"{name}.zip")
 else:
     print("Copiez ce texte, et celui de la cellule précédente, pour demander de l'aide.")"""
 
