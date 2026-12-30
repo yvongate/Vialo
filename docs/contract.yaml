@@ -1,0 +1,298 @@
+openapi: 3.1.0
+info:
+  title: API Vialo
+  version: "1"
+  description: >
+    Contrat entre back/api, l'application Android et front. Joignable sur le Wi-Fi local seulement.
+    Champs en snake_case, identifiants UUID générés par l'API, dates ISO 8601 en UTC.
+
+paths:
+  /api/missions:
+    get:
+      summary: Toutes les missions du quartier
+      responses:
+        "200":
+          description: Liste des missions
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Mission" }
+
+  /api/missions/{mission_id}:
+    parameters:
+      - { $ref: "#/components/parameters/MissionId" }
+    get:
+      summary: Une mission, avec l'état de ses morceaux
+      responses:
+        "200":
+          description: La mission
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Mission" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/missions/{mission_id}/reservation:
+    parameters:
+      - { $ref: "#/components/parameters/MissionId" }
+    post:
+      summary: Réserver une mission libre avant de partir filmer
+      responses:
+        "201":
+          description: Mission réservée. Le jeton n'est donné qu'une fois.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reservation_id, reservation_token]
+                properties:
+                  reservation_id: { type: string, format: uuid }
+                  reservation_token: { type: string }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "code: mission_not_free"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      summary: Abandonner la mission
+      parameters:
+        - name: X-Reservation-Token
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "204": { description: La mission est libre }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/reservations/{reservation_id}:
+    parameters:
+      - { name: reservation_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Ce que devient un essai, pour le téléphone qui l'a filmé
+      description: >
+        Reste juste après un refus, même si la mission a été reprise par une autre personne.
+        Une réservation abandonnée sans aucun morceau reçu répond 404.
+      responses:
+        "200":
+          description: L'essai
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Reservation" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/files:
+    post:
+      summary: Créer l'envoi d'un morceau (protocole tus 1.0)
+      description: >
+        La suite de l'envoi (HEAD, PATCH) suit le protocole tus, servi par tuspyserver.
+        L'en-tête Upload-Metadata porte les clés de UploadMetadata.
+      x-upload-metadata: { $ref: "#/components/schemas/UploadMetadata" }
+      responses:
+        "201": { description: "Envoi créé, adresse dans l'en-tête Location" }
+        "403":
+          description: "code: bad_reservation"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "code: bad_metadata"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/scenes/{scene_id}/{file}:
+    parameters:
+      - { name: scene_id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: file, in: path, required: true, schema: { enum: [manifest.json, scene.spz, preview.jpg] } }
+    get:
+      summary: Les fichiers d'une scène, avec Content-Type et Content-Length
+      description: >
+        preview.jpg est une photo de la rue, tirée de la vidéo, pour la fiche d'une mission faite.
+        Elle est facultative : la carte affiche la fiche sans photo si la réponse est 404.
+        La carte prend la scène du premier morceau de l'aller (direction out, position 0).
+        Non floutée, elle suit la même règle que la scène : réseau local seulement (INV-1).
+      responses:
+        "200": { description: Le fichier }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/accounts:
+    post:
+      summary: Créer un compte (E06)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201": { description: Compte créé }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /api/sessions:
+    post:
+      summary: Ouvrir une session (E06)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Credentials" }
+      responses:
+        "201":
+          description: Jeton à envoyer dans l'en-tête Authorization Bearer
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionToken" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /api/accounts/password-reset:
+    post:
+      summary: Choisir un nouveau mot de passe avec un code (E06)
+      description: >
+        Le code à six chiffres vient de la commande `vialo-api reset-code`, lancée sur le serveur.
+        Il sert une fois, pendant 15 minutes, et s'annule après cinq codes faux.
+        Les anciennes sessions du compte sont fermées.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pseudo, code, password]
+              properties:
+                pseudo: { type: string }
+                code: { type: string, pattern: "^[0-9]{6}$" }
+                password: { type: string, description: Le nouveau mot de passe }
+      responses:
+        "201":
+          description: Mot de passe changé, nouvelle session ouverte
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionToken" }
+        "401":
+          description: "code: bad_reset_code (pseudo inconnu, code faux, déjà utilisé ou annulé)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "410":
+          description: "code: reset_code_expired (le code est le bon, mais trop vieux)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/accounts/me/deletion:
+    post:
+      summary: Supprimer son compte (E06)
+      description: >
+        Les rues faites ou en calcul restent, sans pseudo. Les missions réservées redeviennent libres.
+        Aucune vidéo reçue n'est effacée.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+      responses:
+        "204": { description: Compte et sessions supprimés }
+        "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: "code: bad_password"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+components:
+  securitySchemes:
+    session: { type: http, scheme: bearer }
+  parameters:
+    MissionId:
+      name: mission_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Error:
+      description: Erreur
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+    Credentials:
+      type: object
+      required: [pseudo, password]
+      properties:
+        pseudo: { type: string }
+        password: { type: string }
+    Reservation:
+      type: object
+      required: [mission_id, state, rejection, captures]
+      properties:
+        mission_id: { type: string, format: uuid }
+        state: { enum: [reserved, computing, done, rejected] }
+        rejection:
+          type: [object, "null"]
+          properties:
+            code: { type: string }
+            message: { type: string }
+        captures:
+          type: array
+          description: "Une tâche `failed` se lit ici ; l'essai reste `computing`"
+          items: { $ref: "#/components/schemas/Capture" }
+    SessionToken:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    Mission:
+      type: object
+      required: [id, name, line, length_m, state, captures]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        line: { type: object, description: GeoJSON LineString, de A à B }
+        length_m: { type: number }
+        state: { enum: [free, reserved, computing, done] }
+        author: { type: [string, "null"], description: "Pseudo (E06) ; null si le compte a été supprimé" }
+        last_rejection:
+          type: [object, "null"]
+          description: Raison du dernier refus, tant que la mission reste libre
+          properties:
+            code: { type: string }
+            message: { type: string }
+        captures:
+          type: array
+          items: { $ref: "#/components/schemas/Capture" }
+    Capture:
+      type: object
+      required: [id, direction, position, task_state, scene_id]
+      properties:
+        id: { type: string, format: uuid }
+        direction: { enum: [out, back] }
+        position: { type: integer, minimum: 0 }
+        task_state: { enum: [queued, running, succeeded, rejected, failed, null] }
+        task_stage: { enum: [frames, deblur, poses, depth, splats, export, null] }
+        scene_id: { type: [string, "null"], format: uuid }
+    UploadMetadata:
+      type: object
+      required: [mission_id, reservation_token, direction, position, segment_count]
+      properties:
+        mission_id: { type: string, format: uuid }
+        reservation_token: { type: string }
+        direction: { enum: [out, back] }
+        position: { type: integer, minimum: 0, description: Rang du morceau dans sa direction }
+        segment_count: { type: integer, minimum: 1, description: Nombre total de morceaux de la mission }
+        filetype: { enum: [video/mp4, video/quicktime] }
+        latitude: { type: number }
+        longitude: { type: number }
+        heading_deg: { type: number }
