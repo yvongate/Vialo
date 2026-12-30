@@ -23,7 +23,8 @@ body[data-surface="immersive"] { background: var(--bg); color: var(--text); colo
   min-width: 0;
   margin-right: auto;
 }
-.visit-private {
+.visit-private,
+.visit-piece {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -34,6 +35,9 @@ body[data-surface="immersive"] { background: var(--bg); color: var(--text); colo
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
+/* `display` l'emporterait sur l'attribut `hidden`. */
+.visit-private[hidden],
+.visit-piece[hidden] { display: none; }
 
 .visit-panel {
   position: fixed;

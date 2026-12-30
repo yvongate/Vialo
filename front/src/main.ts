@@ -5,6 +5,7 @@ import { cameFromMap, mapUrl, sourceOf } from "./common/pages.ts";
 import { applyPreferences } from "./common/preferences.ts";
 import { TEXTS } from "./common/texts.ts";
 import { Route } from "./route";
+import { Chain } from "./visite/chain.ts";
 import { checked, failureOf, LoadError, readManifest, readScene, readStreet } from "./visite/load.ts";
 import { Screen } from "./visite/screen.ts";
 import { dragView, holdButton, STEP, Walker } from "./visite/walk.ts";
@@ -45,49 +46,67 @@ const screen = Screen(document.getElementById("ui")!, {
   canFullscreen: document.fullscreenEnabled && !("ReactNativeWebView" in window),
 });
 
-/** Où sont les fichiers de la scène : dans l'API, ou dans un dossier de ce PC. */
-async function findFolder(): Promise<string> {
-  if (source.kind === "folder") return `/${encodeURIComponent(source.name)}`;
+/** Où sont les scènes, de A à B : dans l'API, ou dans un dossier de ce PC. */
+async function findFolders(): Promise<string[]> {
+  if (source.kind === "folder") return [`/${encodeURIComponent(source.name)}`];
   const street = await readStreet(source.id, fetch.bind(window));
   screen.setStreet(street.name);
   document.title = `Vialo : ${street.name}`;
-  if (!street.folder) throw new LoadError("missing");
-  return street.folder;
+  if (street.folders.length === 0) throw new LoadError("missing");
+  return street.folders;
 }
 
 async function start(): Promise<void> {
   const packed = embedded("packed-manifest");
-  const folder = packed ? "" : await findFolder();
-  const manifest = packed ? checked(JSON.parse(packed)) : await readManifest(folder, fetch.bind(window));
-  const route = new Route(manifest.path);
+  const folders = packed ? [""] : await findFolders();
+  const manifests = packed
+    ? [checked(JSON.parse(packed))]
+    : await Promise.all(folders.map((folder) => readManifest(folder, fetch.bind(window))));
+  const routes = manifests.map((manifest) => new Route(manifest.path));
 
   const renderer = new WebGLRenderer({ canvas, antialias: false });
-  const camera = new PerspectiveCamera(manifest.vertical_fov_deg, 1, 0.05, 200);
+  const camera = new PerspectiveCamera(manifests[0].vertical_fov_deg, 1, 0.05, 200);
   const scene = new Scene();
   let dirty = true;
   const splatRenderer = new SplatRenderer({ renderer });
   scene.add(splatRenderer);
-  const packedScene = embedded("packed-scene");
-  const splats = new SplatMesh({
-    fileBytes: packedScene
-      ? Uint8Array.from(atob(packedScene), (character) => character.charCodeAt(0))
-      : await readScene(`${folder}/${manifest.scene_file}`, fetch.bind(window), screen.setLoading),
-    fileName: manifest.scene_file,
-    lod: true, // permet d'afficher moins de points pendant le mouvement
-  });
-  scene.add(splats);
+
+  /** La scène d'un morceau, prête à être montrée. */
+  async function loadPiece(index: number, onProgress: (percent: number) => void = () => {}): Promise<SplatMesh> {
+    const { scene_file: file } = manifests[index];
+    const packedScene = embedded("packed-scene");
+    const splats = new SplatMesh({
+      fileBytes: packedScene
+        ? Uint8Array.from(atob(packedScene), (character) => character.charCodeAt(0))
+        : await readScene(`${folders[index]}/${file}`, fetch.bind(window), onProgress),
+      fileName: file,
+      lod: true, // permet d'afficher moins de points pendant le mouvement
+    });
+    await splats.initialized;
+    return splats;
+  }
+
+  const chain = new Chain(
+    routes.map((route) => route.length),
+    await loadPiece(0, screen.setLoading),
+    loadPiece,
+    (old) => old.dispose(),
+  );
+  let onStage = chain.scene;
+  scene.add(onStage);
   const arrow = new FloorArrow();
   scene.add(arrow);
 
-  const walker = new Walker(route.length);
+  const walker = new Walker(chain.length);
   let rest = Infinity; // secondes écoulées depuis le dernier mouvement
   let lower = LOWER_VIEW; // hauteur de la flèche dans l'image
 
   const halfAngle = (degrees: number) => Math.tan(MathUtils.degToRad(degrees / 2));
-  const halfHeight = halfAngle(manifest.vertical_fov_deg);
-  const halfWidth = halfAngle(manifest.horizontal_fov_deg + EXTRA_WIDTH_DEG);
 
   const resize = () => {
+    const manifest = manifests[chain.shown];
+    const halfHeight = halfAngle(manifest.vertical_fov_deg);
+    const halfWidth = halfAngle(manifest.horizontal_fov_deg + EXTRA_WIDTH_DEG);
     // L'image garde des bandes noires plutôt que de montrer ce qui n'a pas été filmé.
     camera.aspect = Math.min(innerWidth / innerHeight, halfWidth / (halfHeight * MAX_ZOOM));
     camera.fov = MathUtils.radToDeg(2 * Math.atan(Math.min(halfHeight, halfWidth / camera.aspect)));
@@ -123,7 +142,7 @@ async function start(): Promise<void> {
 
   holdButton(screen.forward, 1, walker);
   holdButton(screen.backward, -1, walker);
-  screen.slider.addEventListener("input", () => walker.go(Number(screen.slider.value) * route.length));
+  screen.slider.addEventListener("input", () => chain.seek(walker, Number(screen.slider.value) * chain.length));
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
     walker.go(walker.target - Math.sign(event.deltaY) * 0.3);
@@ -137,8 +156,7 @@ async function start(): Promise<void> {
     document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(),
   );
 
-  await splats.initialized;
-  screen.showVisit(!manifest.anonymized);
+  screen.showVisit(manifests.some((manifest) => !manifest.anonymized));
   resize(); // les commandes sont là : la flèche passe au-dessus
 
   let quality = 1; // qualité en mouvement, baissée si l'appareil ne suit pas
@@ -149,6 +167,13 @@ async function start(): Promise<void> {
     const seconds = Math.min(elapsed, 0.1);
     before = now;
     const moving = walker.advance(seconds);
+    screen.setPiece(chain.follow(walker));
+    if (chain.scene !== onStage) {
+      scene.remove(onStage);
+      onStage = chain.scene;
+      scene.add(onStage);
+      resize();
+    }
     rest = moving ? 0 : rest + elapsed;
     if (rest < REST_DELAY_S) {
       average += (Math.min(elapsed, 0.5) - average) * 0.2;
@@ -159,17 +184,19 @@ async function start(): Promise<void> {
     }
     show(rest < REST_DELAY_S ? quality : 1);
     if (moving) dirty = true;
-    screen.setWalk(route.length ? walker.target / route.length : 0);
+    screen.setWalk(chain.length ? walker.target / chain.length : 0);
     // Le moteur affine l'image en plusieurs passes et son signal `onDirty` peut se perdre en route.
     const { dirty: stale, lodDirty, sorting, display, current: latest } = splatRenderer;
     const refining = stale || lodDirty || sorting || display !== latest;
     if (!dirty && !refining) return;
     dirty = false;
-    const pose = route.at(walker.current);
+    const route = routes[chain.shown];
+    const local = chain.local(walker.current);
+    const pose = route.at(local);
     camera.position.copy(pose.position);
     camera.rotation.set(pose.pitch + walker.pitch, pose.yaw + walker.yaw, 0, "YXZ");
-    arrow.point(camera, pose, route.at(Math.min(walker.current + STEP, route.length)), lower);
-    arrow.visible = walker.current < route.length;
+    arrow.point(camera, pose, route.at(Math.min(local + STEP, route.length)), lower);
+    arrow.visible = walker.current < chain.length;
     renderer.render(scene, camera);
   });
 }

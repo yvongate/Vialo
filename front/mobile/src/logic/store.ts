@@ -1,5 +1,5 @@
 /** Ce que l'application garde d'un lancement à l'autre : un seul fichier JSON. */
-import type { HeldMission, Recording, SentMission, State } from "./types.ts";
+import type { Direction, HeldMission, Recording, SentMission, State } from "./types.ts";
 
 export interface StateStorage {
   /** Contenus à essayer, du meilleur au dernier recours. */
@@ -21,8 +21,9 @@ export interface Store {
   /** Sans effet si rien ne change. */
   update(missionId: string, change: (mission: HeldMission) => HeldMission): void;
   updateSent(reservationId: string, change: Partial<SentMission>): void;
-  /** Rend l'enregistrement remplacé, dont les fichiers sont à effacer. */
-  addRecording(missionId: string, recording: Recording): Recording | undefined;
+  /** Remplace d'un coup les morceaux d'un sens par ceux d'un nouveau tournage ; rend les anciens,
+   * dont les fichiers sont à effacer. */
+  setTake(missionId: string, direction: Direction, recordings: Recording[]): Recording[];
 }
 
 const EMPTY: State = { version: 1, server: null, held: [], sent: [] };
@@ -92,13 +93,11 @@ export function createStore(storage: StateStorage): Store {
       if (!find(missionId)) return;
       set({ ...state, held: state.held.filter((held) => held.missionId !== missionId) });
     },
-    addRecording(missionId, recording) {
+    setTake(missionId, direction, take) {
       const mission = find(missionId);
-      if (!mission) return undefined;
-      const same = (other: Recording) =>
-        other.direction === recording.direction && other.position === recording.position;
-      const replaced = mission.recordings.find(same);
-      const recordings = [...mission.recordings.filter((other) => !same(other)), recording];
+      if (!mission) return [];
+      const replaced = mission.recordings.filter((other) => other.direction === direction);
+      const recordings = [...mission.recordings.filter((other) => other.direction !== direction), ...take];
       set({
         ...state,
         held: state.held.map((held) => (held === mission ? { ...mission, recordings } : held)),

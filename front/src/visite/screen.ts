@@ -6,6 +6,7 @@ import { Trace } from "../../components/Trace.ts";
 import "../../styles/base.css";
 import { el } from "../common/dom.ts";
 import type { Texts } from "../common/texts.ts";
+import type { PieceStatus } from "./chain.ts";
 import type { Failure } from "./load.ts";
 import "./visite.css";
 
@@ -25,12 +26,13 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
   const plate = Plate();
   const privacy = el("p", { class: "visit-private" }, icon("lock"), texts.privateScene);
   const fullscreen = Button({ label: texts.fullscreen, variant: "second", icon: "fullscreen", layout: "icon" });
-  plate.hidden = privacy.hidden = fullscreen.hidden = true;
+  const piece = el("p", { class: "visit-piece", role: "status" });
+  plate.hidden = privacy.hidden = fullscreen.hidden = piece.hidden = true;
   const top = el(
     "header",
     { class: "visit-top" },
     toMap,
-    el("div", { class: "visit-name" }, plate, privacy),
+    el("div", { class: "visit-name" }, plate, privacy, piece),
     fullscreen,
   );
 
@@ -71,6 +73,7 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
   root.replaceChildren(top, loading, panel);
 
   let shownEnd = false;
+  let shownPiece: PieceStatus = null;
   return {
     slider,
     forward,
@@ -97,6 +100,14 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
       privacy.hidden = !isPrivate;
       fullscreen.hidden = !canFullscreen;
       panel.hidden = false;
+    },
+
+    /** La scène suivante (ou précédente) n'est pas encore là. */
+    setPiece(status: PieceStatus): void {
+      if (status === shownPiece) return;
+      shownPiece = status;
+      piece.hidden = status === null;
+      piece.textContent = status === "loading" ? texts.loadingPiece : status === "failed" ? texts.pieceFailed : "";
     },
 
     /** `progress` : de 0, au point A, à 1, au point B. */

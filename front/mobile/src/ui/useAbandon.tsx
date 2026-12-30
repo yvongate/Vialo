@@ -1,7 +1,7 @@
 /** Abandonner une rue : la confirmation, puis le serveur (E02-REQ-14). */
 import { useState } from "react";
 
-import { clock, outward } from "../logic/format.ts";
+import { clock, outward, videoDuration } from "../logic/format.ts";
 import type { HeldMission } from "../logic/types.ts";
 import { Banner } from "./components/Banner.tsx";
 import { Dialog } from "./components/Dialog.tsx";
@@ -21,7 +21,7 @@ export function useAbandon() {
     setBusy(null);
   }
 
-  const video = asked && outward(asked);
+  const video = asked && outward(asked) ? videoDuration(asked) : 0;
   return {
     ask: setAsked,
     /** La mission en cours d'abandon. */
@@ -30,7 +30,7 @@ export function useAbandon() {
     dialog: asked && (
       <Dialog
         title={t.confirmTitle(asked.name)}
-        body={video ? t.confirmVideo(clock(video.durationMs)) : t.confirmNoVideo}
+        body={video ? t.confirmVideo(clock(video)) : t.confirmNoVideo}
         keepLabel={t.keep}
         confirmLabel={video ? t.confirmErase : t.abandon}
         onKeep={() => setAsked(null)}

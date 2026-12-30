@@ -76,10 +76,11 @@ test("la scène de l'aller est lue dans l'API", async () => {
     asked,
   );
   const street = await readStreet("m1", fetcher);
-  assert.deepEqual(street, { name: "Rue des Manguiers", folder: "/api/scenes/aller" });
-  assert.equal((await readManifest(street.folder!, fetcher)).scene_file, "scene.spz");
+  assert.deepEqual(street, { name: "Rue des Manguiers", folders: ["/api/scenes/aller"] });
+  const [folder] = street.folders;
+  assert.equal((await readManifest(folder, fetcher)).scene_file, "scene.spz");
   const percents: number[] = [];
-  assert.deepEqual(await readScene(`${street.folder}/scene.spz`, fetcher, (p) => percents.push(p)), bytes);
+  assert.deepEqual(await readScene(`${folder}/scene.spz`, fetcher, (p) => percents.push(p)), bytes);
   assert.equal(percents.at(-1), 100);
   assert.deepEqual(asked, ["/api/missions/m1", "/api/scenes/aller/manifest.json", "/api/scenes/aller/scene.spz"]);
 });
@@ -106,7 +107,21 @@ test("ce qui manque, un serveur muet et une version inconnue sont distingués", 
 
 test("une rue qui n'est pas faite n'a pas de scène à ouvrir", async () => {
   const fetcher = server({ "/api/missions/m1": () => json({ ...done, state: "free" }) });
-  assert.equal((await readStreet("m1", fetcher)).folder, null);
+  assert.deepEqual((await readStreet("m1", fetcher)).folders, []);
+});
+
+test("un long trajet donne ses scènes dans l'ordre, et aucune s'il en manque une", async () => {
+  const piece = (position: number, scene_id: string | null) =>
+    ({ id: `c${position}`, direction: "out", position, task_state: "succeeded", scene_id }) as const;
+  const long = { ...done, captures: [piece(2, "c"), piece(0, "a"), piece(1, "b")] };
+  const holed = { ...done, captures: [piece(0, "a"), piece(2, "c")] };
+  const unfinished = { ...done, captures: [piece(0, "a"), piece(1, null)] };
+  const read = async (mission: Mission) =>
+    (await readStreet("m1", server({ "/api/missions/m1": () => json(mission) }))).folders;
+
+  assert.deepEqual(await read(long), ["/api/scenes/a", "/api/scenes/b", "/api/scenes/c"]);
+  assert.deepEqual(await read(holed), []);
+  assert.deepEqual(await read(unfinished), []);
 });
 
 const event = (type: string, fields: object = {}) => Object.assign(new Event(type), fields);

@@ -19,12 +19,18 @@ export interface Mission {
   captures: Capture[];
 }
 
-/** La scène visitée et photographiée : celle du premier morceau de l'aller d'une rue faite. */
-export function activeScene(mission: Mission): string | null {
-  if (mission.state !== "done") return null;
-  const first = mission.captures.find((c) => c.direction === "out" && c.position === 0);
-  return first?.scene_id ?? null;
+/** Les scènes de l'aller d'une rue faite, de A à B ; aucune s'il en manque une. */
+export function outScenes(mission: Mission): string[] {
+  if (mission.state !== "done") return [];
+  const pieces = mission.captures
+    .filter((c) => c.direction === "out")
+    .sort((a, b) => a.position - b.position);
+  const isWhole = pieces.every((piece, i) => piece.position === i && piece.scene_id);
+  return isWhole ? pieces.map((piece) => piece.scene_id!) : [];
 }
+
+/** La scène photographiée et qui dit qu'une rue se visite : la première. */
+export const activeScene = (mission: Mission): string | null => outScenes(mission)[0] ?? null;
 
 export async function fetchMissions(): Promise<Mission[]> {
   const response = await fetch("/api/missions", { cache: "no-store", signal: AbortSignal.timeout(10_000) });

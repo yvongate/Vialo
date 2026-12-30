@@ -119,8 +119,10 @@ Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoy
 
 L'application est dans [`front/mobile`](front/mobile) (Expo, React Native), avec deux modules Kotlin : le tournage
 (CameraX), l'envoi et les bords de l'écran. Elle garde l'adresse du serveur, affiche sa carte, réserve une rue et
-la filme sans réseau, 1 minute au plus. La vidéo part seule quand le serveur répond, reprend où elle s'était
-arrêtée après une coupure, et n'est effacée du téléphone qu'une fois reçue en entier. « Mes missions » montre
+la filme sans réseau, 30 minutes au plus, avec un tour sur soi au départ et à l'arrivée. À la fin du tournage,
+elle coupe la vidéo en morceaux d'environ 40 secondes, sans la réencoder (découpage pas encore essayé sur de vraies
+vidéos). Les morceaux partent seuls quand le serveur répond, reprennent où ils s'étaient arrêtés après une coupure,
+et chacun n'est effacé du téléphone qu'une fois reçu en entier. « Mes missions » montre
 l'état de chaque rue filmée. L'envoi continue quand l'application passe à l'arrière-plan ; fermée, elle reprend à
 sa prochaine ouverture.
 

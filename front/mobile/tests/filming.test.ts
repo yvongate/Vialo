@@ -6,12 +6,14 @@ import {
   type Capabilities,
   chooseSettings,
   createFilming,
-  MAX_SEGMENT_MS,
+  type FilmingSession,
+  MAX_TAKE_MS,
   SHORT_EXPOSURE_NS,
+  TURN_MAX_MS,
 } from "../src/logic/filming.ts";
 import { createMissions } from "../src/logic/missions.ts";
 import { createStore } from "../src/logic/store.ts";
-import { fakeCamera, fakeFiles, fakeServer, fakeStorage, RUE_A, SERVER } from "./fakes.ts";
+import { fakeCamera, fakeFiles, fakeServer, fakeSplitter, fakeStorage, RUE_A, SERVER } from "./fakes.ts";
 
 const FULL: Capabilities = {
   exposureNs: { min: 100_000, max: 100_000_000 },
@@ -37,20 +39,29 @@ async function reserved(t: TestContext) {
   const missions = createMissions(store, () => createApi(SERVER, server.fetch), files);
   await missions.reserve(RUE_A);
   const camera = fakeCamera(files);
-  const session = createFilming({ missionId: RUE_A, camera, files, store });
+  const splitter = fakeSplitter(files);
+  const deps = { missionId: RUE_A, camera, splitter, files, store };
+  const session = createFilming(deps);
   camera.onFinished = session.finished;
-  return { server, storage, store, files, camera, session };
+  /** Passe le tour du départ, marche, puis s'arrête sans le tour de l'arrivée. */
+  async function walk(ms: number, filming: FilmingSession = session) {
+    await filming.endTurn();
+    t.mock.timers.tick(ms);
+    splitter.durationMs = ms;
+    await filming.stop();
+  }
+  const kept = () => store.find(RUE_A)!.recordings;
+  return { server, storage, store, files, camera, splitter, session, deps, walk, kept };
 }
 
 test("Wi-Fi coupé après la réservation : la vidéo est filmée et gardée avec sa mission", async (t) => {
-  const { server, storage, files, session } = await reserved(t);
+  const { server, storage, files, session, walk } = await reserved(t);
   server.online = false;
   const calls = server.calls.length;
 
   await session.record(FULL, { exposureNs: 8_000_000, iso: 100 });
   assert.equal(session.get().phase, "recording");
-  t.mock.timers.tick(20_000);
-  await session.stop();
+  await walk(20_000);
 
   assert.equal(server.calls.length, calls, "le tournage ne joint pas le serveur");
   assert.equal(session.get().phase, "saved");
@@ -63,32 +74,164 @@ test("Wi-Fi coupé après la réservation : la vidéo est filmée et gardée ave
   assert.ok(files.present.has(`${RUE_A}/${kept.recordings[0].gyroFile}`));
 });
 
-test("laissé 90 secondes, l'enregistrement s'arrête à 60 au plus", async (t) => {
-  const { store, camera, session } = await reserved(t);
+test("un sens dure 30 minutes au plus : la caméra s'arrête et garde la vidéo", async (t) => {
+  const { camera, splitter, session, kept } = await reserved(t);
+  splitter.durationMs = MAX_TAKE_MS + 200;
   await session.record(FULL, null);
-  assert.ok(camera.options!.maxDurationMs <= MAX_SEGMENT_MS, "la caméra reçoit la limite");
-  for (let second = 0; second < 90; second++) t.mock.timers.tick(1_000);
-  assert.equal(session.get().phase, "saved");
-  const [recording] = store.find(RUE_A)!.recordings;
-  assert.ok(recording.durationMs <= 60_000 && recording.durationMs > 58_000);
+  assert.equal(camera.options!.maxDurationMs, MAX_TAKE_MS);
+  await session.endTurn();
+  await new Promise<void>((done) => {
+    session.subscribe(() => session.get().phase === "saved" && done());
+    t.mock.timers.tick(MAX_TAKE_MS + 200);
+  });
+  assert.equal(kept().length, 45);
 });
 
-test("refilmer remplace la vidéo, sans perdre l'ancienne avant la nouvelle", async (t) => {
-  const { store, files, camera, session } = await reserved(t);
-  await session.record(NONE, null);
-  t.mock.timers.tick(10_000);
-  await session.stop();
-  const first = store.find(RUE_A)!.recordings[0].file;
+test("un tournage long est gardé en morceaux de 40 secondes, et la vidéo entière est effacée", async (t) => {
+  const { files, splitter, session, walk, kept } = await reserved(t);
+  await session.record(FULL, null);
+  await walk(185_000);
 
-  const again = createFilming({ missionId: RUE_A, camera, files, store });
+  assert.deepEqual(splitter.cuts, [40_000, 80_000, 120_000, 160_000]);
+  assert.deepEqual(kept().map((r) => [r.position, r.durationMs]), [
+    [0, 40_000],
+    [1, 40_000],
+    [2, 40_000],
+    [3, 40_000],
+    [4, 25_000],
+  ]);
+  // Le gyroscope de tout le sens suit le premier morceau.
+  assert.deepEqual(kept().map((r) => r.gyroFile !== null), [true, false, false, false, false]);
+  const expected = [...kept().map((r) => r.file), kept()[0].gyroFile!].map((name) => `${RUE_A}/${name}`);
+  assert.deepEqual([...files.present].sort(), expected.sort());
+  const saved = session.get();
+  assert.equal(saved.phase === "saved" && saved.durationMs, 185_000);
+});
+
+test("moins de 20 secondes de marche : à refilmer, et l'ancienne vidéo reste", async (t) => {
+  const { files, deps, camera, session, walk, kept } = await reserved(t);
+  await session.record(NONE, null);
+  await walk(30_000);
+  const before = [...files.present];
+
+  const again = createFilming(deps);
   camera.onFinished = again.finished;
   await again.record(NONE, null);
-  assert.ok(files.present.has(`${RUE_A}/${first}`), "gardée pendant le tournage");
-  t.mock.timers.tick(5_000);
-  await again.stop();
+  await walk(15_000, again);
 
-  assert.equal(store.find(RUE_A)!.recordings.length, 1);
-  assert.deepEqual([...files.present], [`${RUE_A}/${store.find(RUE_A)!.recordings[0].file}`]);
+  assert.equal(again.get().phase, "tooShort");
+  assert.deepEqual([...files.present], before);
+  assert.equal(kept()[0].durationMs, 30_000);
+});
+
+test("un tour sur soi sans marche n'est pas gardé", async (t) => {
+  const { files, session, kept } = await reserved(t);
+  await session.record(FULL, null);
+  t.mock.timers.tick(5_000);
+  await session.stop(); // retour d'Android pendant le tour du départ
+  assert.equal(session.get().phase, "tooShort");
+  assert.equal(files.present.size, 0);
+  assert.deepEqual(kept(), []);
+});
+
+test("un tour est demandé au départ et à l'arrivée, et peut se passer", async (t) => {
+  const { session } = await reserved(t);
+  const turn = () => {
+    const state = session.get();
+    return state.phase === "recording" ? state.turn : state.phase;
+  };
+  await session.record(FULL, null);
+  assert.equal(turn(), "start");
+  await session.endTurn();
+  assert.equal(turn(), null);
+  t.mock.timers.tick(30_000);
+  session.finish();
+  assert.equal(turn(), "end", "la caméra tourne encore");
+  await session.endTurn();
+  assert.equal(turn(), "saved");
+});
+
+test("sans rien toucher, un tour s'arrête au bout de 18 secondes", async (t) => {
+  const { session, camera } = await reserved(t);
+  await session.record(NONE, null);
+  t.mock.timers.tick(TURN_MAX_MS);
+  const walking = session.get();
+  assert.equal(walking.phase === "recording" && walking.turn, null);
+  t.mock.timers.tick(30_000);
+  let result: unknown;
+  camera.onFinished = (value) => (result = session.finished(value));
+  session.finish();
+  t.mock.timers.tick(TURN_MAX_MS);
+  await result;
+  assert.equal(session.get().phase, "saved");
+});
+
+test("avec le gyroscope, le tour s'arrête à 360 degrés, dans un sens ou dans l'autre", async (t) => {
+  const { session } = await reserved(t);
+  await session.record(FULL, null);
+  session.turned(-212);
+  const turning = session.get();
+  assert.equal(turning.phase === "recording" && turning.degrees, 212);
+  session.turned(-361);
+  const walking = session.get();
+  assert.equal(walking.phase === "recording" && walking.turn, null);
+
+  // Au retour du tour d'arrivée, l'angle repart de zéro.
+  session.turned(-350);
+  t.mock.timers.tick(30_000);
+  session.finish();
+  session.turned(-260);
+  const end = session.get();
+  assert.equal(end.phase === "recording" && end.degrees, 90);
+});
+
+test("un tour de 15 secondes à l'arrivée, juste après une coupure, reste avec la marche", async (t) => {
+  const { splitter, session, kept } = await reserved(t);
+  await session.record(NONE, null);
+  await session.endTurn();
+  t.mock.timers.tick(81_000);
+  session.finish();
+  t.mock.timers.tick(15_000);
+  splitter.durationMs = 96_000;
+  await session.endTurn();
+  assert.deepEqual(kept().map((r) => r.durationMs), [40_000, 56_000]);
+});
+
+test("une découpe qui échoue garde la vidéo entière, et se recommence", async (t) => {
+  const { files, splitter, session, walk, kept } = await reserved(t);
+  splitter.broken = true;
+  await session.record(NONE, null);
+  await walk(99_000);
+
+  assert.equal(session.get().phase, "uncut");
+  assert.deepEqual(kept(), []);
+  assert.equal(files.present.size, 1, "la vidéo entière, sans morceau à moitié écrit");
+
+  session.failed(); // une panne tardive de la caméra n'efface pas la vidéo écrite
+  assert.equal(files.present.size, 1);
+
+  splitter.broken = false;
+  await session.retry();
+  assert.equal(session.get().phase, "saved");
+  assert.deepEqual(kept().map((r) => r.durationMs), [40_000, 59_000]);
+  assert.equal(files.present.size, 2);
+});
+
+test("refilmer remplace tous les morceaux, sans perdre les anciens avant les nouveaux", async (t) => {
+  const { files, deps, camera, session, walk, kept } = await reserved(t);
+  await session.record(NONE, null);
+  await walk(130_000);
+  const first = [...files.present];
+  assert.equal(first.length, 3);
+
+  const again = createFilming(deps);
+  camera.onFinished = again.finished;
+  await again.record(NONE, null);
+  assert.ok(first.every((file) => files.present.has(file)), "gardés pendant le tournage");
+  await walk(30_000, again);
+
+  assert.equal(kept().length, 1);
+  assert.deepEqual([...files.present], [`${RUE_A}/${kept()[0].file}`]);
 });
 
 test("une caméra en panne ne garde aucun fichier et la rue reste réservée", async (t) => {
@@ -122,32 +265,31 @@ test("sans ces capacités : tournage automatique, sans erreur", async (t) => {
     assert.equal(camera.options!.exposureNs, null);
     assert.equal(camera.options!.iso, null);
     assert.equal(camera.options!.gyroUri, null);
-    t.mock.timers.tick(8_000);
+    await session.endTurn();
+    t.mock.timers.tick(30_000);
     await session.stop();
     assert.equal(store.find(RUE_A)!.recordings[0].gyroFile, null);
   }
 });
 
 test("la position du point A est gardée avec la vidéo, quand le téléphone la donne", async (t) => {
-  const { store, files, camera } = await reserved(t);
+  const { store, camera, deps, walk } = await reserved(t);
   let fix: { latitude: number; longitude: number } | null = { latitude: 5.294, longitude: -3.95 };
-  const session = createFilming({ missionId: RUE_A, camera, files, store, place: () => fix });
+  const session = createFilming({ ...deps, place: () => fix });
   camera.onFinished = session.finished;
 
   await session.record(NONE, null);
   fix = { latitude: 5.295, longitude: -3.949 };
-  t.mock.timers.tick(10_000);
-  await session.stop();
+  await walk(30_000, session);
 
   const [recording] = store.find(RUE_A)!.recordings;
   assert.deepEqual([recording.latitude, recording.longitude], [5.294, -3.95]);
 });
 
 test("sans position, la vidéo est gardée sans latitude ni longitude", async (t) => {
-  const { store, camera, session } = await reserved(t);
+  const { store, camera, session, walk } = await reserved(t);
   await session.record(NONE, null);
-  t.mock.timers.tick(10_000);
-  await session.stop();
+  await walk(30_000);
   assert.equal(camera.options !== null, true);
   assert.equal("latitude" in store.find(RUE_A)!.recordings[0], false);
 });

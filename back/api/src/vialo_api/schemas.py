@@ -100,9 +100,13 @@ def reservation_out(session: Session, reservation_id: str) -> ReservationOut | N
     refused = next((task for task in tasks if task and task.state == "rejected"), None)
     if refused is None and current is None:
         return None
+    pieces = [capture_out(session, capture) for capture in captures]
+    if refused:
+        # Aucune scène d'un essai refusé n'est montrée (E05-REQ-05), même d'un morceau réussi.
+        pieces = [piece.model_copy(update={"scene_id": None}) for piece in pieces]
     return ReservationOut(
         mission_id=current.id if current else captures[0].mission_id,
         state="rejected" if refused else current.state,
         rejection=Error(code=refused.code, message=refused.message) if refused else None,
-        captures=[capture_out(session, capture) for capture in captures],
+        captures=pieces,
     )

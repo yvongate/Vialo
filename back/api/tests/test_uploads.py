@@ -358,3 +358,24 @@ def test_the_android_client_sends_its_bytes_without_announcing_their_length(meth
 
     assert received_videos(storage) == [data]
     assert essay(server, held)["state"] == "computing"
+
+
+def test_three_pieces_with_one_refused_free_the_street_and_show_no_scene(sessions, client):
+    """E05-REQ-05 : même le morceau déjà calculé ne montre rien."""
+    held = reserve(client)
+    for position in ("0", "1", "2"):
+        send(client, held, video(size=100), segment_count="3", position=position)
+    assert essay(client, held)["state"] == "computing"
+    first = states.claim_next_task(sessions)
+    states.publish_scene(sessions, first.id, "33333333-3333-3333-3333-333333333333")
+    assert essay(client, held)["captures"][0]["scene_id"] is not None
+
+    second = states.claim_next_task(sessions)
+    states.reject_task(sessions, second.id, "camera_not_moving", "La caméra n'avance pas.")
+
+    refused = essay(client, held)
+    assert refused["state"] == "rejected"
+    assert refused["rejection"]["code"] == "camera_not_moving"
+    assert [c["scene_id"] for c in refused["captures"]] == [None, None, None]
+    mission = client.get(f"/api/missions/{held['mission_id']}").json()
+    assert mission["state"] == "free" and mission["captures"] == []

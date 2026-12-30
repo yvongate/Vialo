@@ -49,6 +49,7 @@ class VialoCameraView(context: Context, appContext: AppContext) : ExpoView(conte
 
   private val onCameraReady by EventDispatcher()
   private val onMetering by EventDispatcher()
+  private val onTurn by EventDispatcher()
   private val onRecordingFinished by EventDispatcher()
   private val onCameraError by EventDispatcher()
 
@@ -171,7 +172,11 @@ class VialoCameraView(context: Context, appContext: AppContext) : ExpoView(conte
       val output = FileOutputOptions.Builder(file(options.videoUri))
         .setDurationLimitMillis(options.maxDurationMs.toLong())
         .build()
-      gyroscope = options.gyroUri?.let { GyroRecorder.start(context, file(it)) }
+      gyroscope = options.gyroUri?.let { uri ->
+        GyroRecorder.start(context, file(uri)) { yaw ->
+          executor.execute { onTurn(mapOf("yawDegrees" to yaw)) }
+        }
+      }
       var isStarted = false
       recording = video.output.prepareRecording(context, output).start(executor) { event ->
         if (event is VideoRecordEvent.Start) {

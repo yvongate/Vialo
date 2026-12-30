@@ -5,6 +5,8 @@ import shutil
 
 import pytest
 from fastapi.testclient import TestClient
+from samples import write_video
+from vialo_api import reception, states
 from vialo_api.app import create_app
 
 from vialo_launcher import cli
@@ -56,6 +58,40 @@ def test_one_task_at_a_time_oldest_first(server, fake_scene):
     assert launcher.tick()
     assert states_of() == ("succeeded", "succeeded")
     assert not launcher.tick()
+
+
+def test_a_street_in_three_pieces_is_computed_then_done_at_the_last(tmp_path, server, fake_scene):
+    """E05-REQ-03 et 04."""
+    mission_id = states.create_trial_mission(server.sessions)
+    reservation_id = states.reserve_mission(server.sessions, mission_id)
+    video = write_video(tmp_path / "morceau.mp4", seconds=40)
+    captures = []
+    for position in range(3):
+        assert server.mission(mission_id) == "reserved"
+        received = reception.receive_capture(
+            server.sessions,
+            server.storage,
+            mission_id=mission_id,
+            reservation_id=reservation_id,
+            direction="out",
+            position=position,
+            segment_count=3,
+            source=video,
+        )
+        captures.append(received.capture_id)
+    assert server.mission(mission_id) == "computing"
+
+    launcher = fake_launcher(server, fake_scene)
+    while launcher.tick():
+        is_over = all(server.task(c).state == "succeeded" for c in captures)
+        assert server.mission(mission_id) == ("done" if is_over else "computing")
+
+    assert server.mission(mission_id) == "done"
+    with TestClient(create_app(server.storage)) as client:
+        pieces = client.get(f"/api/missions/{mission_id}").json()["captures"]
+    assert [p["position"] for p in pieces] == [0, 1, 2]
+    assert [p["scene_id"] for p in pieces] == [server.scene_id(c) for c in captures]
+    assert all(p["scene_id"] for p in pieces)
 
 
 def test_a_launch_that_fails_marks_the_task_failed(server, fake_scene):

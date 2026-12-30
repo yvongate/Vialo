@@ -78,6 +78,8 @@ const fr = {
   forward: "Avancer",
   backward: "Reculer",
   streetEnd: "Bout de rue",
+  loadingPiece: "Chargement de la suite…",
+  pieceFailed: "La suite de la rue ne se charge pas. Réessayez.",
   failureTitle: "Cette rue ne s’ouvre pas",
   failures: {
     missing: (name: string | null) =>
@@ -165,6 +167,8 @@ const en: Texts = {
   forward: "Forward",
   backward: "Back",
   streetEnd: "End of street",
+  loadingPiece: "Loading what comes next…",
+  pieceFailed: "The rest of the street does not load. Try again.",
   failureTitle: "This street does not open",
   failures: {
     missing: (name) =>

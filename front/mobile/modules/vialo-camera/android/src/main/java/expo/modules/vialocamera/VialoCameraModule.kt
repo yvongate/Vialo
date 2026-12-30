@@ -6,6 +6,7 @@ import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.net.Uri
 import android.util.Range
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
@@ -13,6 +14,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import java.io.File
 
 /** Les réglages choisis par l'application (src/logic/filming.ts). `null` : en automatique. */
 class RecordOptions : Record {
@@ -33,8 +35,17 @@ class VialoCameraModule : Module() {
       capabilities(appContext.reactContext ?: throw Exceptions.ReactContextLost())
     }
 
+    // Hors du fil principal : la découpe d'une longue vidéo prend du temps.
+    AsyncFunction("keyframes") { videoUri: String ->
+      VideoSplitter.keyframes(file(videoUri))
+    }
+
+    AsyncFunction("split") { videoUri: String, cutsMs: List<Double>, outputUris: List<String> ->
+      VideoSplitter.split(file(videoUri), cutsMs, outputUris.map { file(it) })
+    }
+
     View(VialoCameraView::class) {
-      Events("onCameraReady", "onMetering", "onRecordingFinished", "onCameraError")
+      Events("onCameraReady", "onMetering", "onTurn", "onRecordingFinished", "onCameraError")
 
       AsyncFunction("record") { view: VialoCameraView, options: RecordOptions, promise: Promise ->
         view.record(options, promise)
@@ -47,6 +58,8 @@ class VialoCameraModule : Module() {
       OnViewDestroys { view: VialoCameraView -> view.release() }
     }
   }
+
+  private fun file(uri: String) = File(requireNotNull(Uri.parse(uri).path))
 
   /** Ce que la première caméra arrière permet, et la présence d'un gyroscope. */
   private fun capabilities(context: Context): Map<String, Any?> {

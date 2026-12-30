@@ -94,9 +94,9 @@ async function filmed({ pieces = 1, storage = fakeStorage(), server = fakeServer
   uploader.connect(uploads);
   const missions = createMissions(store, api, files, uploads);
   await missions.reserve(RUE_A);
-  for (let position = 0; position < pieces; position++) {
-    const video = recording(position);
-    store.addRecording(RUE_A, video);
+  const videos = Array.from({ length: pieces }, (_, position) => recording(position));
+  store.setTake(RUE_A, "out", videos);
+  for (const video of videos) {
     files.present.add(`${RUE_A}/${video.file}`);
     files.present.add(`${RUE_A}/${video.gyroFile}`);
   }
@@ -312,6 +312,23 @@ test("plusieurs morceaux : la rue reste en envoi tant qu'il en manque", async ()
   await uploader.run(`${RUE_A}/aller-2.mp4`);
   assert.equal(store.find(RUE_A), undefined);
   assert.equal(files.present.size, 0);
+});
+
+test("un morceau refusé : les morceaux pas encore partis ne restent pas dans le téléphone", async () => {
+  const { server, store, files, uploader, uploads, state } = await filmed({ pieces: 3 });
+  await uploads.sync();
+  receive(server, uploader.jobs[0]);
+  Object.assign(server.essays.get(ESSAY)!, {
+    state: "rejected",
+    rejection: { code: "video_too_long", message: "Trop longue." },
+  });
+
+  await uploads.sync();
+
+  assert.equal(state().state, "rejected");
+  assert.equal(store.find(RUE_A), undefined);
+  assert.equal(files.present.size, 0);
+  assert.deepEqual(uploader.cancelled, [`${RUE_A}/aller-2.mp4`, `${RUE_A}/aller-3.mp4`]);
 });
 
 test("rien ne part de la rue que la caméra refilme", async () => {

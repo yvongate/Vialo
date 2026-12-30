@@ -1,5 +1,11 @@
 /** Faux serveur (docs/contract.yaml), fausse mémoire du téléphone et fausse caméra. */
-import type { CameraPort, CameraResult, RecordOptions, VideoFiles } from "../src/logic/filming.ts";
+import type {
+  CameraPort,
+  CameraResult,
+  RecordOptions,
+  SplitterPort,
+  VideoFiles,
+} from "../src/logic/filming.ts";
 import type { StateStorage } from "../src/logic/store.ts";
 
 export const RUE_A = "11111111-1111-4111-8111-111111111111";
@@ -94,12 +100,31 @@ export function fakeFiles() {
   return files;
 }
 
+/** Une découpe sans vidéo : des images clés toutes les secondes, comme CameraX. */
+export function fakeSplitter(files: ReturnType<typeof fakeFiles>) {
+  const splitter = {
+    durationMs: 0,
+    broken: false,
+    cuts: [] as number[],
+    async keyframes(_uri: string) {
+      return Array.from({ length: Math.ceil(splitter.durationMs / 1000) }, (_, i) => i * 1000);
+    },
+    async split(_uri: string, cutsMs: number[], outputUris: string[]) {
+      for (const uri of outputUris) files.present.add(uri.replace("file:///videos/", ""));
+      if (splitter.broken) throw new Error("disque plein");
+      splitter.cuts = cutsMs;
+      return outputUris.map(() => 1_000_000);
+    },
+  } satisfies SplitterPort & Record<string, unknown>;
+  return splitter;
+}
+
 /** Une caméra qui ne s'arrête que si on le lui demande : la pire pour la limite de durée. */
 export function fakeCamera(files: ReturnType<typeof fakeFiles>) {
   let startedAt = 0;
   const camera = {
     options: null as RecordOptions | null,
-    onFinished: (_result: CameraResult) => {},
+    onFinished: (_result: CameraResult): unknown => {},
     async record(options: RecordOptions) {
       camera.options = options;
       startedAt = Date.now();
@@ -108,7 +133,7 @@ export function fakeCamera(files: ReturnType<typeof fakeFiles>) {
     },
     async stop() {
       const durationMs = Date.now() - startedAt;
-      camera.onFinished({
+      await camera.onFinished({
         durationMs,
         sizeBytes: durationMs * 2_000,
         reason: "stopped",

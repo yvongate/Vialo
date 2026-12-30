@@ -1,15 +1,10 @@
-/** La caméra : filmer l'aller d'une rue réservée, sans le serveur (E02-REQ-04 à 07). */
+/** La caméra : filmer l'aller d'une rue réservée, sans le serveur (E02-REQ-04 à 07), avec un tour
+ * sur soi au départ et à l'arrivée (E05-REQ-11). */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Linking, PermissionsAndroid, StyleSheet, View } from "react-native";
 
-import { type CameraHandle, CameraView, getCapabilities } from "../../../modules/vialo-camera/index.ts";
-import {
-  type Capabilities,
-  createFilming,
-  type Filming,
-  MAX_SEGMENT_MS,
-  type Metering,
-} from "../../logic/filming.ts";
+import { type CameraHandle, CameraView, getCapabilities, splitter } from "../../../modules/vialo-camera/index.ts";
+import { type Capabilities, createFilming, type Filming, type Metering } from "../../logic/filming.ts";
 import { clock, megabytes } from "../../logic/format.ts";
 import type { HeldMission } from "../../logic/types.ts";
 import { videoFiles } from "../../platform/files.ts";
@@ -22,6 +17,7 @@ import { Plate } from "../components/Plate.tsx";
 import { RecordButton } from "../components/RecordButton.tsx";
 import { Screen } from "../components/Screen.tsx";
 import { Trace } from "../components/Trace.tsx";
+import { TurnRing } from "../components/TurnRing.tsx";
 import { Txt } from "../components/Txt.tsx";
 import { useStored, useUi } from "../context.ts";
 import { palettes, radius, space } from "../theme.ts";
@@ -84,6 +80,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
       createFilming({
         missionId: mission.missionId,
         files: videoFiles,
+        splitter,
         store,
         place: () => place.current,
         camera: {
@@ -117,13 +114,18 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
 
   if (filming.phase === "saved") return <Saved mission={mission} filming={filming} onClose={onClose} />;
 
-  if (permission === "denied" || isBroken || filming.phase === "failed") {
+  const { phase } = filming;
+  if (permission === "denied" || isBroken || phase === "failed" || phase === "tooShort" || phase === "uncut") {
     const [title, body, action, press] =
       permission === "denied"
         ? [t.deniedTitle, t.deniedBody, t.openSettings, () => void Linking.openSettings()]
         : isBroken
           ? [t.brokenTitle, t.brokenBody, t.restart, onRestart]
-          : [t.failedTitle, t.failedBody, t.restart, onRestart];
+          : phase === "tooShort"
+            ? [t.tooShortTitle, t.tooShortBody, t.restart, onRestart]
+            : phase === "uncut"
+              ? [t.uncutTitle, t.uncutBody, t.retry, () => void session.retry()]
+              : [t.failedTitle, t.failedBody, t.restart, onRestart];
     return (
       <View style={[styles.fill, styles.message, { paddingTop: insets.top + space[4], paddingBottom: insets.bottom + space[4] }]}>
         {close}
@@ -144,6 +146,8 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
   }
 
   const isRecording = filming.phase === "recording" || filming.phase === "saving";
+  const turn = filming.phase === "recording" ? filming.turn : null;
+  const degrees = filming.phase === "recording" ? filming.degrees : null;
   return (
     <View style={styles.fill}>
       {permission === "granted" && (
@@ -154,7 +158,8 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
           onMetering={({ nativeEvent }) => {
             metering.current = nativeEvent;
           }}
-          onRecordingFinished={({ nativeEvent }) => session.finished(nativeEvent)}
+          onTurn={({ nativeEvent }) => session.turned(nativeEvent.yawDegrees)}
+          onRecordingFinished={({ nativeEvent }) => void session.finished(nativeEvent)}
           onCameraError={() => {
             if (session.get().phase === "ready") setBroken(true);
             else session.failed();
@@ -169,34 +174,66 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
         {filming.phase === "ready" && close}
       </View>
 
-      <View style={[styles.panel, { paddingBottom: insets.bottom + space[6] }]}>
-        <Txt variant="subtitle" style={styles.white} accessibilityRole="header">
-          {isRecording ? t.cameraWalkTitle : t.cameraStartTitle}
-        </Txt>
-        {!isRecording && (
-          <Txt variant="detail" style={styles.dim}>
-            {t.cameraStartBody}
+      <View style={styles.bottom} pointerEvents="box-none">
+        {degrees !== null && <TurnRing degrees={degrees} />}
+        <View style={[styles.panel, { paddingBottom: insets.bottom + space[6] }]}>
+          <Txt variant="subtitle" style={styles.white} accessibilityRole="header" accessibilityLiveRegion="polite">
+            {turn ? t.turnTitle : isRecording ? t.cameraWalkTitle : t.cameraStartTitle}
           </Txt>
-        )}
-        <Trace line={mission.line} height={80} variant="rail" colors={dark} />
-        {filming.phase === "saving" && (
-          <Txt variant="detail" style={styles.dim} accessibilityLiveRegion="polite">
-            {t.cameraSaving}
-          </Txt>
-        )}
-        <RecordButton
-          label={isRecording ? t.cameraStop : t.filmOut}
-          isRecording={isRecording}
-          isDisabled={
-            !isOpen ||
-            capabilities === undefined ||
-            filming.phase === "starting" ||
-            filming.phase === "saving"
-          }
-          onPress={() =>
-            isRecording ? session.stop() : session.record(capabilities ?? null, metering.current)
-          }
-        />
+          {turn ? (
+            <>
+              <Txt variant="detail" style={styles.dim}>
+                {t.turnBody}
+              </Txt>
+              {degrees !== null && (
+                <View style={styles.figures} accessible>
+                  <Txt variant="screen" style={styles.white}>{`${degrees}°`}</Txt>
+                  <Txt variant="detail" style={styles.dim}>
+                    {t.turnOf}
+                  </Txt>
+                </View>
+              )}
+              <Button
+                label={degrees === null ? t.turnContinue : t.turnSkip}
+                variant="second"
+                colors={dark}
+                onPress={() => void session.endTurn()}
+              />
+            </>
+          ) : (
+            <>
+              {!isRecording && (
+                <Txt variant="detail" style={styles.dim}>
+                  {t.cameraStartBody}
+                </Txt>
+              )}
+              <Trace line={mission.line} height={80} variant="rail" colors={dark} />
+              {isRecording && (
+                <Txt variant="detail" style={styles.dim}>
+                  {t.cameraOut}
+                </Txt>
+              )}
+              {filming.phase === "saving" && (
+                <Txt variant="detail" style={styles.dim} accessibilityLiveRegion="polite">
+                  {t.cameraSaving}
+                </Txt>
+              )}
+              <RecordButton
+                label={isRecording ? t.cameraStop : t.filmOut}
+                isRecording={isRecording}
+                isDisabled={
+                  !isOpen ||
+                  capabilities === undefined ||
+                  filming.phase === "starting" ||
+                  filming.phase === "saving"
+                }
+                onPress={() =>
+                  isRecording ? session.finish() : void session.record(capabilities ?? null, metering.current)
+                }
+              />
+            </>
+          )}
+        </View>
       </View>
     </View>
   );
@@ -216,9 +253,6 @@ function Timer({ startedAt }: { startedAt: number }) {
       <View style={styles.dot} />
       <Txt variant="subtitle" style={styles.white}>
         {elapsed}
-      </Txt>
-      <Txt variant="detail" style={styles.dim}>
-        {t.cameraElapsed(clock(MAX_SEGMENT_MS))}
       </Txt>
     </View>
   );
@@ -272,11 +306,9 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: dark.record },
+  bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  figures: { flexDirection: "row", alignItems: "baseline", gap: space[3] },
   panel: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
     backgroundColor: dark.bg,
     borderTopLeftRadius: radius.camera,
     borderTopRightRadius: radius.camera,

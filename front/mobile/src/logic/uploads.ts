@@ -150,6 +150,8 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
       mission.recordings.every((r) => r.upload?.isReceived) &&
       mission.recordings.length >= (first?.upload?.segmentCount ?? Infinity);
     if (essay.state !== "rejected" && !isComplete) return;
+    // Après un refus, les morceaux pas encore reçus ne partiront plus : la rue se refilme.
+    const stranded = mission.recordings.filter((r) => !r.upload?.isReceived);
     store.send({
       missionId,
       reservationId: mission.reservationId,
@@ -160,6 +162,13 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
       rejection: essay.rejection,
       sizeBytes: mission.recordings.reduce((total, r) => total + r.sizeBytes, 0),
     });
+    for (const recording of stranded) {
+      const key = uploadKey(missionId, recording);
+      void uploader.cancel(key).catch(() => {});
+      setActive(key, false);
+      files.delete(missionId, recording.file);
+      if (recording.gyroFile) files.delete(missionId, recording.gyroFile);
+    }
   }
 
   async function post(mission: HeldMission, recording: Recording, server: string): Promise<void> {

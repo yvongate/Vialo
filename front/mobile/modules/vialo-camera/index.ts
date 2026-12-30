@@ -3,7 +3,13 @@ import { requireNativeModule, requireNativeView } from "expo";
 import type { Ref } from "react";
 import type { NativeSyntheticEvent, ViewProps } from "react-native";
 
-import type { CameraPort, CameraResult, Capabilities, Metering } from "../../src/logic/filming.ts";
+import type {
+  CameraPort,
+  CameraResult,
+  Capabilities,
+  Metering,
+  SplitterPort,
+} from "../../src/logic/filming.ts";
 
 export type CameraHandle = CameraPort;
 
@@ -13,6 +19,8 @@ export interface CameraViewProps extends ViewProps {
   onCameraReady: () => void;
   /** La pose choisie par la caméra, deux fois par seconde hors enregistrement. */
   onMetering: (event: NativeSyntheticEvent<Metering>) => void;
+  /** L'orientation du téléphone pendant le tournage, d'après le gyroscope, cinq fois par seconde. */
+  onTurn: (event: NativeSyntheticEvent<{ yawDegrees: number }>) => void;
   onRecordingFinished: (event: NativeSyntheticEvent<CameraResult>) => void;
   onCameraError: (event: NativeSyntheticEvent<{ message: string }>) => void;
 }
@@ -20,7 +28,16 @@ export interface CameraViewProps extends ViewProps {
 /** L'aperçu de la caméra arrière ; `record` et `stop` passent par sa référence. */
 export const CameraView = requireNativeView<CameraViewProps>("VialoCamera");
 
+type CameraModule = SplitterPort & { getCapabilities(): Promise<Capabilities> };
+
+const native = () => requireNativeModule<CameraModule>("VialoCamera");
+
 export async function getCapabilities(): Promise<Capabilities> {
-  const module = requireNativeModule<{ getCapabilities(): Promise<Capabilities> }>("VialoCamera");
-  return module.getCapabilities();
+  return native().getCapabilities();
 }
+
+/** La découpe d'une longue vidéo, sans réencodage. */
+export const splitter: SplitterPort = {
+  keyframes: async (videoUri) => native().keyframes(videoUri),
+  split: async (videoUri, cutsMs, outputUris) => native().split(videoUri, cutsMs, outputUris),
+};
