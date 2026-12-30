@@ -9,6 +9,8 @@ export type StreetStatus = PieceStatus | "turning" | "turnFailed";
 
 /** En mètres : assez près d'un bout pour y être. */
 const AT_END_M = 0.05;
+/** En mètres : jusqu'où s'étend l'endroit d'un tour complet, de chaque côté. */
+const TURN_REACH_M = 0.5;
 
 const total = (lengths: number[]) => lengths.reduce((sum, length) => sum + length, 0);
 
@@ -26,6 +28,7 @@ export class Street<Scene> {
   private readonly lengths: Record<Way, number[]>;
   private readonly load: (way: Way, index: number) => Promise<Scene>;
   private readonly drop: (scene: Scene) => void;
+  private readonly turns: Record<Way, number[]>;
   /** La place du visiteur, immobile pendant le demi-tour. */
   private turningAt: number | null = null;
   /** La place où un demi-tour a échoué : le dire tant que l'on n'en bouge pas. */
@@ -34,13 +37,15 @@ export class Street<Scene> {
   private hasLeftStart = false;
 
   /** `lengths` : la longueur de chaque morceau, dans l'ordre de la marche ; `back` est vide si le
-   * retour n'existe pas. `first` : la scène du premier morceau du sens `way`. */
+   * retour n'existe pas. `first` : la scène du premier morceau du sens `way`. `turns` : les tours
+   * complets filmés, en mètres depuis le départ de chaque sens. */
   constructor(
     lengths: Record<Way, number[]>,
     first: Scene,
     load: (way: Way, index: number) => Promise<Scene>,
     drop: (scene: Scene) => void,
     way: Way = "out",
+    turns: Record<Way, number[]> = { out: [], back: [] },
   ) {
     this.lengths = lengths;
     this.load = load;
@@ -48,6 +53,14 @@ export class Street<Scene> {
     this.way = way;
     this.chain = this.chainOf(way, first, 0);
     this.walker = new Walker(this.chain.length);
+    this.turns = turns;
+    this.walker.stops = turns[way];
+  }
+
+  /** On est à un endroit filmé en 360 (E07-REQ-04). */
+  get isAtTurn(): boolean {
+    const { current } = this.walker;
+    return this.turningAt === null && this.turns[this.way].some((at) => Math.abs(at - current) <= TURN_REACH_M);
   }
 
   get canTurn(): boolean {
@@ -105,6 +118,7 @@ export class Street<Scene> {
       this.chain = this.chainOf(way, scene, index);
       this.way = way;
       walker.length = this.chain.length;
+      walker.stops = this.turns[way];
       walker.current = walker.target = position;
       walker.yaw = walker.pitch = 0;
       this.hasLeftStart = false;

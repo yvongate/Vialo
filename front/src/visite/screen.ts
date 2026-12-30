@@ -1,4 +1,4 @@
-/** L'interface autour de la scène : chargement, marche et rue qui ne s'ouvre pas. */
+/** L'interface autour de la scène : chargement, marche, regard tout autour et rue qui ne s'ouvre pas. */
 import { Button } from "../../components/Button.ts";
 import { CrossingArrow } from "../../components/CrossingArrow.ts";
 import { icon } from "../../components/icons.ts";
@@ -19,13 +19,15 @@ export interface ScreenProps {
   onRetry: () => void;
   /** La flèche d'un carrefour est touchée. */
   onCross: (arrow: Arrow) => void;
+  /** « Reprendre la marche », après avoir regardé tout autour. */
+  onResume: () => void;
   /** Le plein écran est inutile dans l'application, et absent sur iPhone. */
   canFullscreen: boolean;
 }
 
 export function Screen(
   root: HTMLElement,
-  { texts, onMap, onRetry, onCross, canFullscreen }: ScreenProps,
+  { texts, onMap, onRetry, onCross, onResume, canFullscreen }: ScreenProps,
 ) {
   let street: string | null = null;
 
@@ -70,18 +72,57 @@ export function Screen(
   const forward = Button({ label: texts.forward, variant: "primary", icon: "up", layout: "stacked" });
   const steps = el("div", { class: "visit-steps" }, backward, forward);
   const crossing = el("div", { class: "visit-crossing" });
+  const track = el("div", { class: "visit-track" }, trace.element, slider);
+  // Là où un tour complet a été filmé, cet encart prend la place des commandes (E07-REQ-04).
+  const lookTitle = el("h2");
+  const lookBody = el("p");
+  const seen = el("span");
+  const resume = Button({ label: texts.resumeWalk, variant: "primary" });
+  // Il apparaît sous le doigt qui maintient « Avancer » : seul un appui commencé sur lui compte.
+  let isResumePressed = false;
+  resume.addEventListener("pointerdown", () => (isResumePressed = true));
+  resume.addEventListener("click", (event) => {
+    // `detail` vaut 0 quand le bouton est activé au clavier.
+    if (event.detail && !isResumePressed) return;
+    isLookClosed = true;
+    showLook(false);
+    onResume();
+  });
+  const look = el(
+    "div",
+    { class: "visit-look" },
+    el("div", { role: "status" }, lookTitle, lookBody),
+    el("div", { class: "visit-look__seen", "aria-hidden": "true" }, seen),
+    resume,
+  );
+  look.hidden = true;
   const panel = el(
     "nav",
     { class: "visit-panel", "aria-label": texts.move },
     crossing,
-    el("div", { class: "visit-track" }, trace.element, slider),
+    track,
     steps,
+    look,
   );
   panel.hidden = true;
   // Un appui long fait marcher : il ne doit pas ouvrir le menu du navigateur.
   panel.addEventListener("contextmenu", (event) => event.preventDefault());
 
   root.replaceChildren(top, loading, panel);
+
+  let isLookClosed = false; // jusqu'à ce que l'on quitte l'endroit
+  /** Montre l'encart à la place des commandes, ou l'inverse, sans perdre le clavier. */
+  function showLook(isShown: boolean): void {
+    if (isShown !== look.hidden) return;
+    isResumePressed = false;
+    const hadFocus = (isShown ? [track, steps] : [look]).some((part) => part.contains(document.activeElement));
+    look.hidden = !isShown;
+    track.hidden = steps.hidden = isShown;
+    // Le texte est posé à l'apparition, pour être annoncé.
+    lookTitle.textContent = isShown ? texts.lookAroundTitle : "";
+    lookBody.textContent = isShown ? texts.lookAroundBody : "";
+    if (hadFocus) (isShown ? resume : forward.disabled ? backward : forward).focus();
+  }
 
   let hasTurn = false;
   let shownPiece: StreetStatus = null;
@@ -98,6 +139,15 @@ export function Screen(
     backward,
     fullscreen,
     turn,
+    /** `isAtTurn` : un tour complet a été filmé ici. `seenShare` : la part du tour déjà vue, de 0
+     * à 1. Rend `true` tant que l'encart du regard tout autour est montré. */
+    setLookAround(isAtTurn: boolean, seenShare: number): boolean {
+      if (!isAtTurn) isLookClosed = false;
+      showLook(isAtTurn && !isLookClosed);
+      const width = `${Math.round(Math.min(seenShare, 1) * 100)}%`;
+      if (seen.style.width !== width) seen.style.width = width;
+      return !look.hidden;
+    },
     /** Hauteur cachée par les commandes, en bas de l'image. */
     panelHeight: () => panel.offsetHeight,
 

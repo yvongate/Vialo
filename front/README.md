@@ -38,6 +38,11 @@ Au bout d'une rue, une flèche par rue faite qui la touche porte sa plaque, rang
 les tracés de la carte. La toucher ouvre la rue voisine à ce carrefour (`?bout=A` ou `B`), sans repasser par la
 carte. Les flèches de la rue dans le dos apparaissent quand on revient au départ.
 
+Le regard s'écarte de 20° au plus. Là où la personne a fait un tour sur elle-même (au moins 330° sur moins de
+2 m de trajet), la marche s'arrête et l'on regarde tout autour ; « Reprendre la marche » ramène les commandes.
+Traverser cet endroit ne fait pas tourner l'image. La page repère ces tours dans le trajet de `manifest.json` ;
+les deux seuils n'ont pas encore été vérifiés sur de vraies vidéos.
+
 En développement, les scènes sont lues dans `data/scenes/<nom>/` (le contenu de
 `vialo-resultat.zip`, décompressé). Elles ne sont pas floutées : elles restent sur ce PC et
 n'entrent jamais dans le site construit.
@@ -48,7 +53,7 @@ ce type de fichier, lancer `npm run dev -- --host` et ouvrir l'adresse « Networ
 `visite.html?scene=salon`.
 
 - `src/arrow.ts` : flèche au sol qui montre le prochain pas.
-- `src/route.ts` : trajet lissé, horizon remis droit.
+- `src/route.ts` : trajet lissé, horizon remis droit ; `src/turns.ts` y repère les tours complets.
 - `src/main.ts` : affichage de la scène, qualité allégée en mouvement sur un appareil lent.
 - `src/visite/` : ce qui est lu dans l'API (`load.ts`), la marche et le doigt (`walk.ts`), l'enchaînement
   des morceaux (`chain.ts`), le demi-tour (`street.ts`), les flèches du carrefour (`crossing.ts`),

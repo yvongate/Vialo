@@ -49,7 +49,7 @@ export class Chain<Scene> {
 
   /** Aller loin d'un coup (le trait), sans charger les morceaux traversés. */
   seek(walker: Walker, position: number): void {
-    walker.go(position);
+    walker.go(position, true);
     if (this.at(walker.target) !== this.shown) walker.current = walker.target;
   }
 

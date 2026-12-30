@@ -5,7 +5,7 @@ import type { Neighbor, Way } from "./common/api.ts";
 import { cameFromMap, entryOf, mapUrl, neighborUrl, sourceOf } from "./common/pages.ts";
 import { applyPreferences } from "./common/preferences.ts";
 import { TEXTS } from "./common/texts.ts";
-import { Route } from "./route";
+import { Route, turnsAlong } from "./route";
 import { arrowsAt } from "./visite/crossing.ts";
 import {
   checked,
@@ -70,8 +70,12 @@ const screen = Screen(document.getElementById("ui")!, {
   // La rue voisine prend la place de celle-ci : le retour ferme toujours la visite.
   onCross: ({ neighbor }) =>
     location.replace(neighborUrl(neighbor.mission_id, neighbor.neighbor_end, location.search)),
+  onResume: () => resumeWalk(),
   canFullscreen: document.fullscreenEnabled && !("ReactNativeWebView" in window),
 });
+
+/** « Reprendre la marche » : branché quand la rue est ouverte. */
+let resumeWalk = () => {};
 
 /** Où sont les scènes de chaque sens : dans l'API, ou dans un dossier de ce PC (l'aller seul). */
 async function findFolders(): Promise<Record<Way, string[]>> {
@@ -129,6 +133,7 @@ async function start(): Promise<void> {
     loadPiece,
     (old) => old.dispose(),
     way,
+    { out: turnsAlong(routes.out), back: turnsAlong(routes.back) },
   );
   if (entry === "B" && way === "out") street.seek(1); // pas de retour : l'aller, depuis sa fin
   const { walker } = street;
@@ -139,6 +144,7 @@ async function start(): Promise<void> {
   const arrow = new FloorArrow();
   scene.add(arrow);
 
+  let isLooking = false; // l'encart du regard tout autour est montré
   let rest = Infinity; // secondes écoulées depuis le dernier mouvement
   let lower = LOWER_VIEW; // hauteur de la flèche dans l'image
 
@@ -174,7 +180,8 @@ async function start(): Promise<void> {
   addEventListener("keydown", (event) => {
     if (event.target === screen.slider || !(event.code in keys)) return;
     event.preventDefault();
-    walker.walking = keys[event.code];
+    // La répétition d'une touche maintenue ne relance pas la marche arrêtée sur un tour complet.
+    if (!event.repeat) walker.walking = keys[event.code];
   });
   addEventListener("keyup", (event) => {
     if (event.code in keys) walker.walking = 0;
@@ -185,6 +192,7 @@ async function start(): Promise<void> {
   holdButton(screen.backward, -1, walker);
   screen.slider.addEventListener("input", () => street.seek(Number(screen.slider.value)));
   screen.turn.addEventListener("click", () => void street.turnAround());
+  resumeWalk = () => walker.faceForward();
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
     walker.go(walker.target - Math.sign(event.deltaY) * 0.3);
@@ -219,6 +227,13 @@ async function start(): Promise<void> {
     wasAtJunction = junction !== null;
     const isComing = status === "loading"; // la scène de ce bout n'est pas encore à l'écran
     screen.setCrossing(arrowsAt(neighbors ?? [], isComing ? null : junction), junction?.isBehind);
+    const isAtTurn = !isComing && street.isAtTurn;
+    walker.allAround = isAtTurn;
+    const seen = walker.seenAngle / (2 * Math.PI) + manifests[street.way][chain.shown].horizontal_fov_deg / 360;
+    if (screen.setLookAround(isAtTurn, seen) !== isLooking) {
+      isLooking = !isLooking;
+      resize(); // le panneau a changé de hauteur
+    }
     if (chain.scene !== onStage) {
       scene.remove(onStage);
       onStage = chain.scene;
@@ -247,7 +262,7 @@ async function start(): Promise<void> {
     camera.position.copy(pose.position);
     camera.rotation.set(pose.pitch + walker.pitch, pose.yaw + walker.yaw, 0, "YXZ");
     arrow.point(camera, pose, route.at(Math.min(local + STEP, route.length)), lower);
-    arrow.visible = walker.current < chain.length;
+    arrow.visible = walker.current < chain.length && !isLooking;
     renderer.render(scene, camera);
   });
 }

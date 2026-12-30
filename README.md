@@ -17,6 +17,7 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Calcul loué sur RunPod ([`back/launcher/runpod`](back/launcher/runpod)) | écrit, jamais essayé sur RunPod |
 | Carte du quartier et réservation d'une rue ([`front`](front/README.md)) | fonctionne |
 | Visite d'une rue faite, depuis la carte, et passage à la rue voisine au carrefour | fonctionne sur PC avec une scène toute prête ; pas essayée sur un téléphone |
+| Regard tout autour là où la personne a fait un tour sur elle-même | essayé avec une scène dessinée ; jamais avec une vraie vidéo |
 | Application Android : réserver une rue et la filmer ([`front/mobile`](front/mobile)) | écrite, jamais construite ni essayée sur un téléphone |
 | Envoi de la vidéo, avec reprise après une coupure | serveur essayé sur PC ; côté téléphone, écrit mais jamais construit |
 
