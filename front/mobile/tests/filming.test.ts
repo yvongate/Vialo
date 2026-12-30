@@ -6,7 +6,9 @@ import {
   type Capabilities,
   chooseSettings,
   createFilming,
+  FIX_LOST_MS,
   type FilmingSession,
+  GYRO_LOST_MS,
   MAX_TAKE_MS,
   SHORT_EXPOSURE_NS,
   WARNING_MS,
@@ -370,6 +372,74 @@ test("l'annonce de la limite reste pendant le tour de l'arrivée, et un arrêt a
   const saved = session.get();
   assert.equal(saved.phase, "saved");
   assert.equal(saved.phase === "saved" && saved.reason, "stopped");
+});
+
+/** À `north` mètres au nord du départ. */
+const fix = (north: number, accuracyM = 8) => ({
+  latitude: 5.294 + north / 111_195,
+  longitude: -3.95,
+  accuracyM,
+  timeMs: Date.now(),
+});
+const metresOf = (session: FilmingSession) => {
+  const state = session.get();
+  if (state.phase !== "recording") return state.phase;
+  return state.metres === null ? null : Math.round(state.metres);
+};
+
+test("la distance se compte pendant la marche, depuis la position du départ", async (t) => {
+  const { session } = await reserved(t);
+  await session.record(FULL, null);
+  session.located(fix(0));
+  assert.equal(metresOf(session), null, "pendant le tour, pas de distance");
+  await session.endTurn();
+  assert.equal(metresOf(session), 0);
+  for (let metres = 6; metres <= 24; metres += 6) {
+    t.mock.timers.tick(5_000);
+    session.located(fix(metres));
+  }
+  assert.equal(metresOf(session), 24);
+});
+
+test("GPS absent, imprécis ou perdu : la mesure est cachée et l'on filme toujours", async (t) => {
+  const { session, walk, kept } = await reserved(t);
+  await session.record(FULL, null);
+  await session.endTurn();
+  assert.equal(metresOf(session), null, "absent ou refusé");
+
+  session.located(fix(0));
+  t.mock.timers.tick(5_000);
+  session.located(fix(10));
+  assert.equal(metresOf(session), 10);
+  session.located(fix(11, 500));
+  assert.equal(metresOf(session), null, "imprécis, ou autorisation approximative");
+  t.mock.timers.tick(5_000);
+  session.located(fix(20));
+  assert.equal(metresOf(session), 20);
+  t.mock.timers.tick(FIX_LOST_MS);
+  assert.equal(metresOf(session), null, "plus de signal");
+  assert.equal(session.get().phase, "recording");
+
+  await walk(20_000);
+  assert.equal(session.get().phase, "saved");
+  assert.equal(kept().length, 1);
+});
+
+test("un gyroscope annoncé mais muet : ni anneau ni degrés, et le tour se passe", async (t) => {
+  const { session } = await reserved(t);
+  const degrees = () => {
+    const state = session.get();
+    return state.phase === "recording" ? state.degrees : state.phase;
+  };
+  await session.record(FULL, null);
+  assert.equal(degrees(), null);
+  session.turned(40);
+  assert.equal(degrees(), 40);
+  t.mock.timers.tick(GYRO_LOST_MS);
+  assert.equal(degrees(), null);
+  await session.endTurn();
+  const walking = session.get();
+  assert.equal(walking.phase === "recording" && walking.turn, null);
 });
 
 test("la pose reste dans les bornes de la caméra", () => {

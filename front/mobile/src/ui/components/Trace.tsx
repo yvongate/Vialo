@@ -27,8 +27,12 @@ export interface TraceProps {
   /** `mine` : réservée par vous ; `filmed` : gardée dans le téléphone ; `rail` : à parcourir ;
    * `computing` : en calcul, creux ; `done` : faite ; `refused` : à refilmer. */
   variant: "mine" | "filmed" | "rail" | "computing" | "done" | "refused";
-  /** Sur un rail, la part envoyée, de 0 à 1. */
+  /** Sur un rail, la part envoyée ou marchée, de 0 à 1. */
   progress?: number;
+  /** La couleur de cette part : verte pour l'envoi, orange pour la marche. */
+  progressColor?: "success" | "accent";
+  /** La part se compte depuis B : la marche du retour. */
+  isFromEnd?: boolean;
   /** L'envoi est coupé : une brèche marque l'endroit de la reprise. */
   isCut?: boolean;
   /** Le fond sous le trait, pour le creux et la brèche. */
@@ -56,13 +60,17 @@ export function ToFilmTrace() {
 
 export function Trace(props: TraceProps) {
   const { line, height, variant, progress, isCut, isDouble, hasEnds = true, colors: imposed } = props;
+  const { progressColor = "success", isFromEnd } = props;
   const ui = useUi();
   const colors = imposed ?? ui.colors;
   const [width, setWidth] = useState(0);
   const points: Point[] = width ? fitLine(line, width, height, hasEnds ? END : 8) : [];
   const thick = hasEnds ? 8 : 4;
   const under = props.background ?? colors.bg;
-  const [sent, rest] = progress === undefined ? [[], []] : splitLine(points, progress, isCut ? 8 : 0);
+  const [sent, rest] =
+    progress === undefined
+      ? [[], []]
+      : splitLine(isFromEnd ? [...points].reverse() : points, progress, isCut ? 8 : 0);
   const color = {
     mine: colors.accent,
     filmed: colors.success,
@@ -88,7 +96,7 @@ export function Trace(props: TraceProps) {
         <>
           {isCut && <Strokes lines={[points]} color={under} thickness={thick + 2} />}
           {isCut && <Strokes lines={[rest]} color={colors.border} thickness={thick} />}
-          <Strokes lines={[sent]} color={colors.success} thickness={thick} />
+          <Strokes lines={[sent]} color={colors[progressColor]} thickness={thick} />
         </>
       )}
       {hasEnds && points.length > 1 && (

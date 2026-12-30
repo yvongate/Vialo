@@ -186,6 +186,7 @@ const fr = {
   openMap: "Ouvrir la carte",
 
   cameraStartBody: "Face à la rue, le téléphone droit.",
+  noDistance: "Sans la position, Vialo ne compte pas les mètres.",
   turnTitle: "Tournez sur vous-même",
   turnBody: "Un tour complet, lentement, sans avancer.",
   turnOf: "sur 360°",
@@ -380,6 +381,7 @@ const en: Texts = {
   openMap: "Open the map",
 
   cameraStartBody: "Face the street, phone upright.",
+  noDistance: "Without your location, Vialo does not count the metres.",
   turnTitle: "Turn around on the spot",
   turnBody: "One full turn, slowly, without moving forward.",
   turnOf: "of 360°",

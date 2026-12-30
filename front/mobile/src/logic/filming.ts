@@ -2,6 +2,7 @@
  * puis les états jusqu'aux morceaux gardés. Aucun appel au serveur (INV-7). La caméra et la découpe sont des
  * modules Kotlin, remplacés dans les tests. */
 import { isTooShort, mayNeedCuts, planCuts, type Walk } from "./cutting.ts";
+import { createWalk, type Fix, isPrecise } from "./distance.ts";
 import type { MissionFiles } from "./missions.ts";
 import type { Store } from "./store.ts";
 import type { Direction, Recording } from "./types.ts";
@@ -15,6 +16,9 @@ const BACKUP_DELAY_MS = 200;
 /** Un tour sur soi s'arrête de lui-même : plus long, il ne tiendrait pas avec la marche dans un
  * morceau d'une minute. */
 export const TURN_MAX_MS = 18_000;
+/** Un capteur muet plus longtemps : sa mesure est cachée (AD-11). */
+export const FIX_LOST_MS = 10_000;
+export const GYRO_LOST_MS = 2_000;
 /** 1/500 s : en marchant, le flou de mouvement reste sous le pixel à quelques mètres. */
 export const SHORT_EXPOSURE_NS = 2_000_000;
 
@@ -118,8 +122,10 @@ export type Filming =
       startedAt: number;
       /** `null` : la personne marche. */
       turn: Turn | null;
-      /** L'angle parcouru pendant le tour ; `null` sans gyroscope. */
+      /** L'angle parcouru pendant le tour ; `null` tant que le gyroscope ne répond pas. */
       degrees: number | null;
+      /** La distance marchée ; `null` pendant un tour, ou sans position assez précise. */
+      metres: number | null;
       /** Plus que deux minutes avant la limite. */
       isNearLimit: boolean;
     }
@@ -166,6 +172,8 @@ export interface FilmingSession {
   endTurn(): Promise<void>;
   /** L'orientation du téléphone, en degrés cumulés depuis le début de l'enregistrement. */
   turned(yawDegrees: number): void;
+  /** Une position du GPS. */
+  located(fix: Fix): void;
   /** Arrête la caméra tout de suite. */
   stop(): Promise<void>;
   finished(result: CameraResult): Promise<void>;
@@ -215,16 +223,32 @@ export function createFilming({
   let written: { walk: Walk; reason: StopReason; sizeBytes: number; gyroscope: boolean } | null = null;
   let yaw = 0;
   let turnYaw = 0;
+  /** La dernière position précise, et le compte de la marche en cours. */
+  let fix: Fix | null = null;
+  let walked: ReturnType<typeof createWalk> | null = null;
+  /** Leurs minuteries courent tant que les capteurs répondent. */
+  let fixLost: ReturnType<typeof setTimeout> | undefined;
+  let gyroLost: ReturnType<typeof setTimeout> | undefined;
+  let hasGyro = false;
 
   function set(next: Filming): void {
     state = next;
     for (const listener of listeners) listener();
   }
 
+  /** Change les mesures de l'écran, s'il y a lieu. */
+  function show(change: { degrees?: number | null; metres?: number | null }): void {
+    if (state.phase !== "recording") return;
+    const next = { ...state, ...change };
+    if (next.degrees !== state.degrees || next.metres !== state.metres) set(next);
+  }
+
   function clearTimers(): void {
     clearTimeout(limit);
     clearTimeout(turnLimit);
     clearTimeout(warning);
+    clearTimeout(fixLost);
+    clearTimeout(gyroLost);
   }
 
   function discard(): void {
@@ -250,10 +274,10 @@ export function createFilming({
     await camera.stop().catch(failed);
   }
 
-  function beginTurn(turn: Turn, startedAt: number, hasGyroscope: boolean): void {
+  function beginTurn(turn: Turn, startedAt: number): void {
     turnYaw = yaw;
     const isNearLimit = state.phase === "recording" && state.isNearLimit;
-    set({ phase: "recording", startedAt, turn, degrees: hasGyroscope ? 0 : null, isNearLimit });
+    set({ phase: "recording", startedAt, turn, degrees: hasGyro ? 0 : null, metres: null, isNearLimit });
     turnLimit = setTimeout(endTurn, TURN_MAX_MS);
   }
 
@@ -262,7 +286,8 @@ export function createFilming({
     clearTimeout(turnLimit);
     if (state.turn === "end") return stop();
     take.walkStartMs = now() - take.startedAt;
-    set({ ...state, turn: null, degrees: null });
+    walked = createWalk(fix);
+    set({ ...state, turn: null, degrees: null, metres: fix ? 0 : null });
   }
 
   /** Garde les morceaux, puis efface les anciennes vidéos : jamais avant. */
@@ -335,16 +360,37 @@ export function createFilming({
     finish() {
       if (state.phase !== "recording" || state.turn || !take) return;
       take.walkEndMs = now() - take.startedAt;
-      beginTurn("end", state.startedAt, take.gyro !== null);
+      beginTurn("end", state.startedAt);
     },
 
     turned(yawDegrees) {
       yaw = yawDegrees;
-      if (state.phase !== "recording" || !state.turn || state.degrees === null) return;
+      if (!take?.gyro) return;
+      hasGyro = true;
+      clearTimeout(gyroLost);
+      gyroLost = setTimeout(() => {
+        hasGyro = false;
+        show({ degrees: null });
+      }, GYRO_LOST_MS);
+      if (state.phase !== "recording" || !state.turn) return;
       const degrees = Math.min(360, Math.round(Math.abs(yaw - turnYaw)));
-      if (degrees === state.degrees) return;
-      set({ ...state, degrees });
+      show({ degrees });
       if (degrees === 360) void endTurn();
+    },
+
+    located(next) {
+      clearTimeout(fixLost);
+      if (!isPrecise(next)) {
+        fix = null;
+        show({ metres: null });
+        return;
+      }
+      fix = next;
+      fixLost = setTimeout(() => {
+        fix = null;
+        show({ metres: null });
+      }, FIX_LOST_MS);
+      if (state.phase === "recording" && !state.turn && walked) show({ metres: walked(next) });
     },
 
     async record(capabilities, metering) {
@@ -365,6 +411,8 @@ export function createFilming({
         walkEndMs: null,
       };
       yaw = 0;
+      hasGyro = false;
+      walked = null;
       isLimitReached = false;
       set({ phase: "starting" });
       try {
@@ -381,7 +429,7 @@ export function createFilming({
       // La caméra peut avoir déjà fini.
       if ((state as Filming).phase !== "starting" || !take) return;
       take.startedAt = now();
-      beginTurn("start", take.startedAt, take.gyro !== null);
+      beginTurn("start", take.startedAt);
       // Cette minuterie tient la limite si la caméra ne le fait pas.
       limit = setTimeout(() => {
         isLimitReached = true;

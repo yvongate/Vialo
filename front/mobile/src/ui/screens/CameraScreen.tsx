@@ -86,7 +86,7 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
   const [isOpen, setOpen] = useState(false);
   const permission = useCameraPermission();
   // La position se demande après la caméra ; refusée, on filme quand même.
-  const place = usePlace(permission === "granted");
+  const place = usePlace(permission === "granted", (fix) => session.located(fix));
 
   // L'ancienne vidéo ne part pas pendant qu'on la refait.
   useEffect(() => uploads.hold(mission.missionId), [uploads, mission.missionId]);
@@ -180,6 +180,7 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
   const isRecording = filming.phase === "recording" || filming.phase === "saving";
   const turn = filming.phase === "recording" ? filming.turn : null;
   const degrees = filming.phase === "recording" ? filming.degrees : null;
+  const metres = filming.phase === "recording" ? filming.metres : null;
   const isNearLimit = filming.phase === "recording" && filming.isNearLimit;
   return (
     <View style={styles.fill}>
@@ -248,11 +249,34 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
                   {t.cameraStartBody}
                 </Txt>
               )}
-              <Trace line={mission.line} height={80} variant="rail" colors={dark} />
-              {isRecording && (
+              <Trace
+                line={mission.line}
+                height={80}
+                variant="rail"
+                progress={metres === null ? undefined : metres / mission.lengthM}
+                progressColor="accent"
+                isFromEnd={direction === "back"}
+                colors={dark}
+              />
+              {filming.phase === "recording" && metres === null && (
                 <Txt variant="detail" style={styles.dim}>
-                  {text.side}
+                  {t.noDistance}
                 </Txt>
+              )}
+              {isRecording && (
+                <View style={styles.figures} accessible>
+                  {metres !== null && (
+                    <>
+                      <Txt variant="figure" style={styles.white}>{`${Math.round(metres)} m`}</Txt>
+                      <Txt variant="detail" style={styles.dim}>
+                        {t.outOf(Math.round(mission.lengthM))}
+                      </Txt>
+                    </>
+                  )}
+                  <Txt variant="detail" style={[styles.dim, styles.side]}>
+                    {text.side}
+                  </Txt>
+                </View>
               )}
               {filming.phase === "saving" && (
                 <Txt variant="detail" style={styles.dim} accessibilityLiveRegion="polite">
@@ -436,6 +460,7 @@ const styles = StyleSheet.create({
   warningText: { color: dark.accentText },
   bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
   figures: { flexDirection: "row", alignItems: "baseline", gap: space[3] },
+  side: { flex: 1, textAlign: "right" },
   panel: {
     backgroundColor: dark.bg,
     borderTopLeftRadius: radius.camera,
