@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isFromServer, normalizeAddress, pageUrl } from "../src/logic/address.ts";
+import { isFromServer, isVisit, normalizeAddress, pageUrl } from "../src/logic/address.ts";
 
 test("l'adresse saisie est complétée", () => {
   assert.equal(normalizeAddress(" 192.168.1.20 "), "http://192.168.1.20:8000");
@@ -25,4 +25,12 @@ test("seules les pages du serveur sont écoutées", () => {
   assert.equal(isFromServer(pageUrl(server, "fr", "dark"), server), true);
   assert.equal(isFromServer("http://192.168.1.20:80001/", server), false);
   assert.equal(isFromServer("https://www.openstreetmap.org/copyright", server), false);
+});
+
+test("la visite d'une rue est reconnue à son adresse", () => {
+  const server = "http://192.168.1.20:8000";
+  assert.equal(isVisit(`${server}/visite/abc?lang=fr&theme=dark`, server), true);
+  assert.equal(isVisit(pageUrl(server, "fr", "dark"), server), false);
+  assert.equal(isVisit(`${server}/#abc`, server), false);
+  assert.equal(isVisit("http://ailleurs/visite/abc", server), false);
 });

@@ -12,7 +12,13 @@ const splats = await readFile(new URL(manifest.scene_file, scene));
 // La visite seule : la carte a besoin du serveur.
 const { output } = await build({
   logLevel: "warn",
-  build: { write: false, chunkSizeWarningLimit: 5000, rollupOptions: { input: "visite.html" } },
+  build: {
+    write: false,
+    chunkSizeWarningLimit: 5000,
+    // Les polices voyagent dans la page : un fichier ouvert seul ne peut rien aller chercher.
+    assetsInlineLimit: () => true,
+    rollupOptions: { input: "visite.html" },
+  },
 });
 const scripts = output.filter((file) => file.type === "chunk");
 if (scripts.length !== 1) throw new Error("La visionneuse doit tenir dans un seul script.");

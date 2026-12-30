@@ -19,6 +19,13 @@ export interface Mission {
   captures: Capture[];
 }
 
+/** La scène visitée et photographiée : celle du premier morceau de l'aller d'une rue faite. */
+export function activeScene(mission: Mission): string | null {
+  if (mission.state !== "done") return null;
+  const first = mission.captures.find((c) => c.direction === "out" && c.position === 0);
+  return first?.scene_id ?? null;
+}
+
 export async function fetchMissions(): Promise<Mission[]> {
   const response = await fetch("/api/missions", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
   if (!response.ok) throw new Error(`GET /api/missions : ${response.status}`);

@@ -11,6 +11,7 @@ import "../../styles/base.css";
 import { fetchMissions, type Mission } from "../common/api.ts";
 import { type AppMessage, connectApp, type Host } from "../common/app.ts";
 import { el } from "../common/dom.ts";
+import { visitUrl } from "../common/pages.ts";
 import { applyPreferences } from "../common/preferences.ts";
 import { TEXTS } from "../common/texts.ts";
 import "./carte.css";
@@ -29,8 +30,9 @@ let failure: { id: string; code: string } | null = null;
 let pending: { id: string; kind: "reserve" | "abandon" } | null = null;
 let pendingTimer = 0;
 let requests = 0;
-/** La fiche a ajouté une entrée à l'historique : la fermer revient en arrière. */
-let pushed = false;
+/** La fiche a ajouté une entrée à l'historique : la fermer revient en arrière. L'entrée le dit
+ * elle-même, pour le retenir après une visite. */
+let pushed = history.state?.sheet === true;
 
 const lang = applyPreferences(() => map.restyle());
 const texts = TEXTS[lang];
@@ -170,6 +172,7 @@ function sheet(view: Card, busy: "reserve" | "abandon" | null): Node {
 function act(view: Card, { kind, target }: Action): void {
   if (kind === "close") close();
   else if (kind === "show") select(target!);
+  else if (kind === "visit") location.assign(visitUrl(view.id, location.search));
   else if (kind === "film") app?.send({ type: "film", mission_id: view.id });
   else if (kind === "reserve") ask("reserve", view.id);
   else {
@@ -240,10 +243,10 @@ async function load(redraw = true): Promise<void> {
 function select(id: string): void {
   if (failure?.id !== id) failure = null;
   if (selected === null) {
-    history.pushState(null, "", `#${id}`);
+    history.pushState({ sheet: true }, "", `#${id}`);
     pushed = true;
   } else {
-    history.replaceState(null, "", `#${id}`);
+    history.replaceState(history.state, "", `#${id}`);
   }
   selected = id;
   render();
@@ -260,7 +263,7 @@ function close(): void {
 
 addEventListener("popstate", () => {
   selected = location.hash.slice(1) || null;
-  pushed = false;
+  pushed = history.state?.sheet === true;
   failure = null;
   render();
 });
@@ -269,6 +272,12 @@ addEventListener("keydown", (event) => {
 });
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) load();
+});
+// Retour d'une visite, page gardée en mémoire : les rues ont pu changer entre-temps.
+addEventListener("pageshow", (event) => {
+  if (!event.persisted) return;
+  app?.send({ type: "ready" });
+  load();
 });
 setInterval(() => {
   if (!document.hidden) load();

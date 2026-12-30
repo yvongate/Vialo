@@ -20,7 +20,7 @@ export function Dialog({ title, body, actions }: DialogProps): HTMLDialogElement
         ...action,
         onPress: () => {
           dialog.close();
-          onPress();
+          onPress?.();
         },
       }),
     ),

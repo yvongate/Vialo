@@ -1,5 +1,5 @@
 /** Ce que la carte montre, calculé à partir des missions : aucun accès à la page ici. */
-import type { Mission } from "../common/api.ts";
+import { activeScene, type Mission } from "../common/api.ts";
 import type { Texts } from "../common/texts.ts";
 
 /** `mine` : réservée par ce téléphone ; `taken` : réservée par quelqu'un d'autre. */
@@ -55,17 +55,15 @@ export function nearestFree(missions: Mission[], from: Mission): Mission | null 
 /** Aller et retour à un mètre par seconde. */
 export const walkMinutes = (length: number) => Math.max(1, Math.round((2 * length) / 60));
 
-/** La photo de la rue vient de la scène du premier morceau de l'aller. */
 export function photoUrl(mission: Mission): string | null {
-  if (mission.state !== "done") return null;
-  const first = mission.captures.find((c) => c.direction === "out" && c.position === 0);
-  return first?.scene_id ? `/api/scenes/${first.scene_id}/preview.jpg` : null;
+  const scene = activeScene(mission);
+  return scene && `/api/scenes/${scene}/preview.jpg`;
 }
 
 export interface Action {
-  kind: "reserve" | "film" | "abandon" | "close" | "show";
+  kind: "reserve" | "film" | "abandon" | "close" | "show" | "visit";
   label: string;
-  variant: "film" | "primary" | "second" | "danger";
+  variant: "film" | "visit" | "primary" | "second" | "danger";
   /** La rue à montrer, pour `show`. */
   target?: string;
 }
@@ -131,6 +129,8 @@ export function card(mission: Mission, { missions, held, inApp, failure, texts }
     const failed = mission.captures.some((capture) => capture.task_state === "failed");
     result.text = failed ? texts.interruptedText : texts.computingText;
     result.actions.push({ kind: "close", label: texts.backToMap, variant: "second" });
+  } else if (activeScene(mission)) {
+    result.actions.push({ kind: "visit", label: texts.visit, variant: "visit" });
   }
   if (failure === "mission_not_free") {
     result.notice = { tone: "neutral", title: texts.tooLateTitle, body: texts.tooLateBody };

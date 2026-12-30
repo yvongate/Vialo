@@ -1,21 +1,25 @@
-/** La page de la carte du serveur, dans une WebView (E02-REQ-02 et 03). */
+/** La page de la carte du serveur, dans une WebView (E02-REQ-02 et 03), et la visite d'une rue
+ * qu'elle ouvre (E04). */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 
-import { hostOf, isFromServer, pageUrl } from "../../logic/address.ts";
+import { hostOf, isFromServer, isVisit, pageUrl } from "../../logic/address.ts";
 import { createBridge } from "../../logic/bridge.ts";
 import { Button } from "../components/Button.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { Txt } from "../components/Txt.tsx";
 import { useStored, useUi } from "../context.ts";
-import { space } from "../theme.ts";
+import { palettes, space } from "../theme.ts";
 
 export interface MapScreenProps {
   isActive: boolean;
   onOpenMissions: () => void;
   onOpenAddress: () => void;
+  /** La page montre la visite d'une rue : sombre, sans les onglets. */
+  isVisiting: boolean;
+  onVisit: (isVisiting: boolean) => void;
 }
 
 // Ses types donnent `never` à ses propriétés quand son paramètre reste par défaut.
@@ -25,7 +29,13 @@ type Web = WebView<object>;
 /** `pages` : le serveur répond, mais sa page manque. */
 type Load = "checking" | "ready" | "offline" | "pages";
 
-export function MapScreen({ isActive, onOpenMissions, onOpenAddress }: MapScreenProps) {
+export function MapScreen({
+  isActive,
+  onOpenMissions,
+  onOpenAddress,
+  isVisiting,
+  onVisit,
+}: MapScreenProps) {
   const { t, lang, scheme, colors, insets, store, missions, api, onBack } = useUi();
   const { server, held } = useStored();
   const [load, setLoad] = useState<Load>("checking");
@@ -68,7 +78,12 @@ export function MapScreen({ isActive, onOpenMissions, onOpenAddress }: MapScreen
     if (isActive && (load === "offline" || load === "pages")) setAttempt((n) => n + 1);
   }, [isActive]);
 
-  // La fiche ouverte est une entrée de l'historique de la page : le retour la ferme.
+  // Sans page affichée, il n'y a plus de visite.
+  useEffect(() => {
+    if (load !== "ready") onVisit(false);
+  }, [load, onVisit]);
+
+  // La fiche ouverte et la visite sont des entrées de l'historique de la page : le retour les ferme.
   useEffect(() => {
     if (!isActive) return;
     return onBack(() => {
@@ -118,8 +133,11 @@ export function MapScreen({ isActive, onOpenMissions, onOpenAddress }: MapScreen
     );
   }
 
+  // La visite est sombre dans les deux thèmes, et ses commandes restent au-dessus du bas.
+  const visit = isVisiting && { backgroundColor: palettes.dark.bg, paddingBottom: insets.bottom };
+
   return (
-    <View style={frame}>
+    <View style={[frame, visit]}>
       <Web
         ref={web}
         source={{ uri: pageUrl(server, lang, scheme) }}
@@ -130,6 +148,7 @@ export function MapScreen({ isActive, onOpenMissions, onOpenAddress }: MapScreen
         }}
         onNavigationStateChange={(navigation) => {
           canGoBack.current = navigation.canGoBack;
+          onVisit(isVisit(navigation.url, server));
         }}
         onError={() => setLoad("offline")}
         onHttpError={({ nativeEvent }) => setLoad(nativeEvent.statusCode === 503 ? "pages" : "offline")}
@@ -137,7 +156,7 @@ export function MapScreen({ isActive, onOpenMissions, onOpenAddress }: MapScreen
         allowFileAccess={false}
         overScrollMode="never"
         setBuiltInZoomControls={false}
-        style={{ backgroundColor: colors.bg }}
+        style={{ backgroundColor: isVisiting ? palettes.dark.bg : colors.bg }}
       />
     </View>
   );

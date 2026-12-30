@@ -46,6 +46,7 @@ function Root() {
   const [missions] = useState(() => createMissions(store, api, videoFiles, uploads));
   const [route, setRoute] = useState<Route>(() => startRoute(store.get().server));
   const [held, setHeld] = useState(() => store.get().held);
+  const [isVisiting, setVisiting] = useState(false);
 
   useEffect(() => store.subscribe(() => setHeld(store.get().held)), [store]);
   useEffect(() => {
@@ -111,7 +112,8 @@ function Root() {
   const openAddress = () => setRoute(openOver(current.current, { name: "address" }));
   const closeOver = useCallback(() => setRoute({ ...current.current, over: null }), []);
   const film = (missionId: string) => setRoute(openOver(current.current, { name: "camera", missionId }));
-  const isDarkBehind = scheme === "dark" || over?.name === "camera";
+  const isVisitShown = isVisiting && tab === "map" && !over;
+  const isDarkBehind = scheme === "dark" || over?.name === "camera" || isVisitShown;
 
   return (
     <UiContext.Provider value={ui}>
@@ -125,6 +127,8 @@ function Root() {
               isActive={tab === "map" && !over}
               onOpenMissions={() => select("missions")}
               onOpenAddress={openAddress}
+              isVisiting={isVisiting}
+              onVisit={setVisiting}
             />
           </View>
           {tab === "missions" && !over && (
@@ -135,7 +139,7 @@ function Root() {
             />
           )}
           {tab === "account" && !over && <AccountScreen onOpenAddress={openAddress} />}
-          <TabBar tab={tab} badge={toFilm(held)} onSelect={select} />
+          {!isVisitShown && <TabBar tab={tab} badge={toFilm(held)} onSelect={select} />}
         </View>
         {over && (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: ui.colors.bg }]}>

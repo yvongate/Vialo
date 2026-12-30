@@ -19,9 +19,12 @@
   --danger-soft: #fbe7e4;
   --success: #0b7a4b;           /* faite : rues, envoi, « Visiter » */
   --success-fill: #0b7a4b;      /* fond de « Visiter », texte blanc, dans les deux thèmes */
+  --success-fill-text: #ffffff;
   --success-soft: #dcf0e5;
   --success-text: #075c38;
   --reserved: #87938c;          /* réservée par quelqu'un d'autre */
+  --plate: #13231c;             /* plaque de rue : encre et filet blanc, dans les deux thèmes */
+  --plate-text: #ffffff;
   --record: #ff4b3e;            /* déclencheur et témoin d'enregistrement */
   --focus: #1b66d1;
   --scrim: rgba(19, 35, 28, 0.6);   /* derrière une confirmation */

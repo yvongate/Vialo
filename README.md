@@ -16,6 +16,7 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Serveur : dépôt d'une vidéo et file de calcul ([`back/api`](back/api), [`back/launcher`](back/launcher)) | fonctionne sans GPU, avec une scène toute prête |
 | Calcul loué sur RunPod ([`back/launcher/runpod`](back/launcher/runpod)) | écrit, jamais essayé sur RunPod |
 | Carte du quartier et réservation d'une rue ([`front`](front/README.md)) | fonctionne |
+| Visite d'une rue faite, depuis la carte | fonctionne sur PC avec une scène toute prête ; pas essayée sur un téléphone |
 | Application Android : réserver une rue et la filmer ([`front/mobile`](front/mobile)) | écrite, jamais construite ni essayée sur un téléphone |
 | Envoi de la vidéo, avec reprise après une coupure | serveur essayé sur PC ; côté téléphone, écrit mais jamais construit |
 

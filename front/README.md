@@ -5,7 +5,7 @@ affichera. Les projets utilisés sont crédités dans [THIRD_PARTY.md](../THIRD_
 
 ```sh
 npm install
-npm run dev      # carte : http://localhost:5173/ ; visite : http://localhost:5173/visite.html?scene=salon
+npm run dev      # carte : http://localhost:5173/ ; visite d'une scène locale : /visite.html?scene=salon
 npm test
 npm run build
 ```
@@ -24,8 +24,12 @@ application » dans [la conception du serveur](../docs/architecture-serveur.md))
 
 ## La visite
 
-Affiche une scène construite par `back/worker` et déplace le visiteur le long du trajet filmé. L'API sert la
-page à `/visite/<mission_id>` ; elle ne lit pas encore les scènes de l'API.
+Affiche une scène construite par `back/worker` et déplace le visiteur le long du trajet filmé. Sur la carte,
+la fiche d'une rue faite propose « Visiter la rue » : la page `/visite/<mission_id>` lit `manifest.json` et
+`scene.spz` dans `/api/scenes/{id}/`. On avance et on recule avec les boutons, les flèches du clavier ou le
+trait de A à B ; glisser tourne le regard, toucher l'image fait un pas. Une scène non floutée est annoncée
+privée, et une scène absente propose le retour à la carte. Dans l'application, les onglets disparaissent
+pendant la visite. Seul le premier morceau de l'aller est visité pour l'instant.
 
 En développement, les scènes sont lues dans `data/scenes/<nom>/` (le contenu de
 `vialo-resultat.zip`, décompressé). Elles ne sont pas floutées : elles restent sur ce PC et
@@ -38,4 +42,6 @@ ce type de fichier, lancer `npm run dev -- --host` et ouvrir l'adresse « Networ
 
 - `src/arrow.ts` : flèche au sol qui montre le prochain pas.
 - `src/route.ts` : trajet lissé, horizon remis droit.
-- `src/main.ts` : affichage, déplacement, qualité allégée en mouvement sur un appareil lent.
+- `src/main.ts` : affichage de la scène, qualité allégée en mouvement sur un appareil lent.
+- `src/visite/` : ce qui est lu dans l'API (`load.ts`), la marche et le doigt (`walk.ts`), l'interface
+  (`screen.ts`).
