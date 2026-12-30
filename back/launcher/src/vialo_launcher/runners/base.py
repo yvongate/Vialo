@@ -1,9 +1,13 @@
 """Les opérations que chaque mode du lanceur offre (AD-10)."""
 
 import shutil
+from datetime import timedelta
 from typing import Literal, Protocol
 
 from vialo_api.storage import Storage
+
+# Au-delà, un calcul est arrêté.
+MAX_DURATION = timedelta(hours=3)
 
 # « queued », « running », « finished » (voir report.json) ou « lost » (calcul introuvable).
 JobState = Literal["queued", "running", "finished", "lost"]

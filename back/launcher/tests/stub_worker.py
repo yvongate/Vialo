@@ -2,11 +2,13 @@
 
 Usage : python stub_worker.py <dossier de contrôle> --input ... --output ... --work ...
 Le dossier de contrôle contient `behaviour` (ce que doit faire le faux calcul), reçoit chaque
-appel dans `calls.jsonl` et, pour « wait », attend le fichier `release`.
+appel dans `calls.jsonl` et son numéro de processus dans `pid` et, pour « wait », attend le fichier
+`release`.
 """
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -21,7 +23,9 @@ def main() -> None:
         parser.add_argument(flag, type=Path, required=True)
     for flag in ("--save-dir", "--checkpoint", "--depth-checkpoint"):
         parser.add_argument(flag, type=Path)
+    parser.add_argument("--quality")
     args = parser.parse_args(sys.argv[2:])
+    (control / "pid").write_text(str(os.getpid()), encoding="utf-8")
     with (control / "calls.jsonl").open("a", encoding="utf-8") as calls:
         calls.write(json.dumps(sys.argv[2:]) + "\n")
 

@@ -12,7 +12,7 @@ from vialo_api.storage import Storage
 def isolated_settings(monkeypatch, tmp_path):
     """Aucun test ne lit le `.env` du PC ni n'écrit dans ses données."""
     for name in list(os.environ):
-        if name.startswith("VIALO_"):
+        if name.startswith(("VIALO_", "RUNPOD_")):
             monkeypatch.delenv(name)
     monkeypatch.setattr(settings, "ENV_FILE", tmp_path / "absent.env")
     monkeypatch.setenv("VIALO_DATA_DIR", str(tmp_path / "server"))

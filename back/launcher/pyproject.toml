@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Lanceur de Vialo : prend les tâches dans la file et fait tourner la reconstruction."
 requires-python = ">=3.12"
 dependencies = [
+    "boto3==1.45.10",
     "vialo-api",
 ]
 

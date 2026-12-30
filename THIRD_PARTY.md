@@ -20,6 +20,8 @@ ils sont téléchargés à l'installation.
 | [Pydantic](https://github.com/pydantic/pydantic) | vérifie les fichiers et les réponses | MIT |
 | [SQLAlchemy](https://github.com/sqlalchemy/sqlalchemy) et [Alembic](https://github.com/sqlalchemy/alembic) | base SQLite et ses migrations | MIT |
 | [Pillow](https://github.com/python-pillow/Pillow) | découpe la photo d'une rue | MIT-CMU |
+| [Boto3](https://github.com/boto/boto3) | dépose et reprend les fichiers du volume RunPod | Apache 2.0 |
+| [runpod-python](https://github.com/runpod/runpod-python) | enveloppe du calcul, dans l'image RunPod | MIT |
 
 Les autres bibliothèques, dont les outils de test, sont listées dans les fichiers `pyproject.toml` de
 `back/` et dans `front/package.json`.

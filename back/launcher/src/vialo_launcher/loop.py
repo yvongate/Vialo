@@ -11,9 +11,8 @@ from vialo_api import publication, states
 from vialo_api.db import Sessions
 from vialo_api.storage import Storage
 
-from .runners import Runner
+from .runners.base import MAX_DURATION, Runner
 
-MAX_DURATION = timedelta(hours=3)
 log = logging.getLogger(__name__)
 
 

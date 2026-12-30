@@ -14,6 +14,7 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Produit, serveur et contrat d'API ([`docs`](docs/)) | conçu |
 | Écrans de l'application ([`DESIGN.md`](DESIGN.md)) | dessinés |
 | Serveur : dépôt d'une vidéo et file de calcul ([`back/api`](back/api), [`back/launcher`](back/launcher)) | fonctionne sans GPU, avec une scène toute prête |
+| Calcul loué sur RunPod ([`back/launcher/runpod`](back/launcher/runpod)) | écrit, jamais essayé sur RunPod |
 | Carte et application Android | à construire |
 
 ## De la vidéo à la rue
@@ -101,6 +102,24 @@ uv run --project back/api vialo-api serve                       # http://127.0.0
 ```
 
 Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoyer la vidéo.
+
+### Le serveur, avec un GPU loué sur RunPod
+
+En mode `runpod`, le serveur reste sur votre PC : le lanceur envoie la vidéo sur un volume réseau, lance le
+calcul sur RunPod Serverless, puis reprend la scène et efface la vidéo du volume. RunPod n'appelle jamais votre
+PC. Le service est payant, et ce mode n'a pas encore été essayé sur RunPod.
+
+1. Sur RunPod, créez un compte, puis un volume réseau de 20 Go dans un centre de données qui offre l'API S3.
+2. Créez une clé d'API et, à part, une clé S3.
+3. Créez un point d'accès Serverless depuis votre copie GitHub du dépôt : fichier Docker
+   `back/launcher/runpod/Dockerfile`, contexte à la racine. Choisissez un GPU de 24 Go (A5000, L4, RTX 3090 ou
+   4090), un seul worker au plus, et attachez le volume.
+4. Publiez une « release » sur GitHub : RunPod construit alors l'image et la garde dans son registre privé.
+5. Dans `.env`, mettez `VIALO_RUNNER=runpod` et les réglages `RUNPOD_*` de [`.env.example`](.env.example).
+6. Lancez `uv run --project back/launcher vialo-launcher run`.
+
+Le premier calcul télécharge sur le volume les poids des deux modèles, environ 8 Go. Ceux du modèle de distances
+sont réservés à la recherche non commerciale. Un calcul est coupé au bout de 3 heures.
 
 ## Licence et crédits
 

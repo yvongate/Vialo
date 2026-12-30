@@ -11,6 +11,7 @@ from vialo_api.storage import Storage
 from .base import Runner
 from .fake import FakeRunner
 from .local import WORKER_COMMAND, LocalRunner
+from .runpod import RunPodRunner
 
 __all__ = ["Runner", "make_runner", "split_command"]
 
@@ -44,5 +45,13 @@ def make_runner(env: Mapping[str, str], storage: Storage) -> Runner:
             _weights(env, "VIALO_DEPTH_CHECKPOINT"),
         )
     if mode == "runpod":
-        raise SettingsError("Le mode « runpod » n'est pas encore écrit.")
-    raise SettingsError("VIALO_RUNNER doit valoir « fake » ou « local ».")
+        return RunPodRunner(
+            storage,
+            api_key=_required(env, "RUNPOD_API_KEY"),
+            endpoint_id=_required(env, "RUNPOD_ENDPOINT_ID"),
+            volume_id=_required(env, "RUNPOD_VOLUME_ID"),
+            datacenter=_required(env, "RUNPOD_DATACENTER"),
+            s3_access_key=_required(env, "RUNPOD_S3_ACCESS_KEY"),
+            s3_secret_key=_required(env, "RUNPOD_S3_SECRET_KEY"),
+        )
+    raise SettingsError("VIALO_RUNNER doit valoir « fake », « local » ou « runpod ».")
