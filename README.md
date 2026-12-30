@@ -16,7 +16,8 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Serveur : dépôt d'une vidéo et file de calcul ([`back/api`](back/api), [`back/launcher`](back/launcher)) | fonctionne sans GPU, avec une scène toute prête |
 | Calcul loué sur RunPod ([`back/launcher/runpod`](back/launcher/runpod)) | écrit, jamais essayé sur RunPod |
 | Carte du quartier et réservation d'une rue ([`front`](front/README.md)) | fonctionne |
-| Application Android | à construire |
+| Application Android : réserver une rue et la filmer ([`front/mobile`](front/mobile)) | écrite, jamais construite ni essayée sur un téléphone |
+| Envoi de la vidéo depuis l'application | à construire |
 
 ## De la vidéo à la rue
 
@@ -108,6 +109,23 @@ carte, d'[OpenFreeMap](https://openfreemap.org/), demande Internet. Dans un navi
 seulement : on réserve une rue depuis l'application.
 
 Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoyer la vidéo.
+
+### L'application Android
+
+L'application est dans [`front/mobile`](front/mobile) (Expo, React Native), avec deux modules Kotlin : le tournage
+(CameraX) et les bords de l'écran. Elle garde l'adresse du serveur, affiche sa carte, réserve une rue et la filme
+sans réseau, 1 minute au plus. La vidéo reste dans le téléphone : l'envoi vient ensuite.
+
+```sh
+cd front/mobile
+npm install
+npm test          # la logique, sans téléphone
+npx tsc --noEmit
+```
+
+Elle demande une construction avec le SDK Android (`npx expo run:android`), qui n'a pas encore été faite : les
+modules Kotlin n'ont jamais été compilés. Le téléphone joint le serveur en http sur le Wi-Fi local, et
+`vialo-api serve` n'écoute pour l'instant que la machine seule.
 
 ### Le serveur, avec un GPU loué sur RunPod
 

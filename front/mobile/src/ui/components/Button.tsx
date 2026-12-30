@@ -1,0 +1,72 @@
+/** Le bouton de DESIGN.md : 56 de haut, une seule action pleine par écran. */
+import { ActivityIndicator, Pressable, StyleSheet } from "react-native";
+
+import { useUi } from "../context.ts";
+import { type Colors, radius, size, space } from "../theme.ts";
+import { useFocusRing } from "./focus.ts";
+import { Icon, type IconName } from "./Icon.tsx";
+import { Txt } from "./Txt.tsx";
+
+export interface ButtonProps {
+  label: string;
+  /** `film` orange, `primary` encre, `second` contour ; `ghost` et `danger` sans fond. */
+  variant?: "film" | "primary" | "second" | "ghost" | "danger";
+  icon?: IconName;
+  isLoading?: boolean;
+  isDisabled?: boolean;
+  /** Couleurs imposées : la caméra est sombre dans les deux thèmes. */
+  colors?: Colors;
+  onPress: () => void;
+}
+
+export function Button({ label, variant = "primary", icon, isLoading, isDisabled, onPress, ...props }: ButtonProps) {
+  const ui = useUi();
+  const colors = props.colors ?? ui.colors;
+  const { ring, ...focus } = useFocusRing();
+  const [fill, ink, edge] = {
+    film: [colors.accent, colors.accentText, colors.accent],
+    primary: [colors.primary, colors.primaryText, colors.primary],
+    second: ["transparent", colors.text, colors.border],
+    ghost: ["transparent", colors.text, "transparent"],
+    danger: ["transparent", colors.danger, "transparent"],
+  }[variant];
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: isDisabled || isLoading, busy: isLoading }}
+      disabled={isDisabled || isLoading}
+      onPress={onPress}
+      {...focus}
+      android_ripple={{ color: colors.border }}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: fill, borderColor: edge },
+        pressed && styles.pressed,
+        isDisabled && styles.disabled,
+        ring,
+      ]}
+    >
+      {isLoading ? <ActivityIndicator color={ink} /> : icon && <Icon name={icon} color={ink} />}
+      <Txt variant="action" style={{ color: ink }}>
+        {label}
+      </Txt>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  button: {
+    minHeight: size.button,
+    paddingHorizontal: space[4],
+    borderRadius: radius.control,
+    borderWidth: 1,
+    overflow: "hidden",
+    flexDirection: "row",
+    gap: space[2],
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pressed: { transform: [{ scale: 0.98 }] },
+  disabled: { opacity: 0.5 },
+});

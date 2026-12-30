@@ -1,0 +1,5 @@
+# Produits par Expo et par une construction locale
+.expo/
+/android/
+/ios/
+/dist/

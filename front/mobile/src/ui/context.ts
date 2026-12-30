@@ -1,0 +1,58 @@
+/** Ce que tous les écrans partagent. */
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+
+import type { Api } from "../logic/api.ts";
+import type { Missions } from "../logic/missions.ts";
+import type { Store } from "../logic/store.ts";
+import type { Lang, Texts } from "./texts.ts";
+import type { Colors } from "./theme.ts";
+
+export interface Ui {
+  t: Texts;
+  lang: Lang;
+  scheme: "light" | "dark";
+  colors: Colors;
+  insets: { top: number; bottom: number };
+  store: Store;
+  missions: Missions;
+  /** Le client du serveur saisi. */
+  api(): Api;
+  /** L'écran visible prend le retour d'Android ; il rend `true` s'il s'en occupe. */
+  onBack(handler: () => boolean): () => void;
+}
+
+export const UiContext = createContext<Ui | null>(null);
+
+export const useUi = () => useContext(UiContext)!;
+
+export function useStored() {
+  const { store } = useUi();
+  return useSyncExternalStore(store.subscribe, store.get);
+}
+
+export type ServerStatus = "checking" | "online" | "offline";
+
+/** Interroge le serveur tant que `active`, toutes les 10 secondes. */
+export function useServerStatus(active: boolean): ServerStatus {
+  const { api } = useUi();
+  const { server } = useStored();
+  const [status, setStatus] = useState<ServerStatus>("checking");
+  useEffect(() => {
+    if (!active || !server) return;
+    let live = true;
+    const check = () =>
+      api()
+        .ping()
+        .then(
+          () => live && setStatus("online"),
+          () => live && setStatus("offline"),
+        );
+    check();
+    const timer = setInterval(check, 10_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [active, server, api]);
+  return status;
+}

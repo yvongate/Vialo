@@ -19,6 +19,15 @@ ils sont téléchargés à l'installation. Seuls les polices et les tracés des 
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | tracé et noms des rues (`back/api/missions.geojson`, copié dans ce dépôt) et données du fond de carte | ODbL 1.0, © les contributeurs d'OpenStreetMap |
 | [OpenFreeMap](https://openfreemap.org/) et [OpenMapTiles](https://openmaptiles.org/) | tuiles et lettres du fond de carte, chargées à l'affichage | service libre ; schéma © OpenMapTiles (CC BY 4.0) |
 
+## Application Android
+
+| Projet | Rôle dans Vialo | Licence |
+|---|---|---|
+| [Expo](https://github.com/expo/expo), dont expo-file-system et expo-font | construit l'application, garde les fichiers, charge les polices | [MIT](https://github.com/expo/expo/blob/main/LICENSE), © 650 Industries, Inc. |
+| [React Native](https://github.com/facebook/react-native) et [React](https://github.com/facebook/react) | écrans natifs | MIT, © Meta Platforms, Inc. |
+| [react-native-webview](https://github.com/react-native-webview/react-native-webview) | affiche la page de la carte | MIT |
+| [CameraX](https://developer.android.com/media/camera/camerax) | aperçu et enregistrement vidéo, dans notre module Kotlin | Apache 2.0, The Android Open Source Project |
+
 ## Polices
 
 [Barlow et Barlow Semi Condensed](https://github.com/jpt/barlow), © 2017 The Barlow Project Authors, sont

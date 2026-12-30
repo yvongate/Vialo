@@ -1,0 +1,52 @@
+/** Réserver et abandonner (E02-REQ-03, E02-REQ-14) : l'API, puis la mémoire du téléphone. */
+import { type Api, ApiError, Unreachable } from "./api.ts";
+import type { Store } from "./store.ts";
+
+export interface MissionFiles {
+  /** Efface toutes les vidéos d'une mission. */
+  deleteMission(missionId: string): void;
+}
+
+export interface Missions {
+  reserve(missionId: string): Promise<void>;
+  abandon(missionId: string): Promise<void>;
+}
+
+/** Réponses qui disent que la réservation n'est déjà plus à ce téléphone. */
+const GONE = [403, 404, 409];
+
+export function errorCode(error: unknown): string {
+  if (error instanceof ApiError) return error.code;
+  return error instanceof Unreachable ? "unreachable" : "app_error";
+}
+
+export function createMissions(store: Store, api: () => Api, files: MissionFiles): Missions {
+  return {
+    async reserve(missionId) {
+      if (store.find(missionId)) return;
+      const client = api();
+      // Le nom et le tracé d'abord : s'ils manquent, rien n'est réservé.
+      const info = await client.mission(missionId);
+      const { reservationId, token } = await client.reserve(missionId);
+      try {
+        store.keep({ missionId, reservationId, token, ...info, recordings: [] });
+      } catch (error) {
+        // Sans jeton gardé, la rue resterait prise pour toujours : on la rend.
+        await client.abandon(missionId, token).catch(() => {});
+        throw error;
+      }
+    },
+
+    async abandon(missionId) {
+      const held = store.find(missionId);
+      if (!held) return;
+      try {
+        await api().abandon(missionId, held.token);
+      } catch (error) {
+        if (!(error instanceof ApiError && GONE.includes(error.status))) throw error;
+      }
+      store.forget(missionId);
+      files.deleteMission(missionId);
+    },
+  };
+}

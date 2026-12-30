@@ -1,0 +1,64 @@
+/** Les icônes, dessinées sur une grille de 24 au trait de 2. */
+import { View } from "react-native";
+
+import type { Point } from "../../logic/geometry.ts";
+import { size } from "../theme.ts";
+import { Strokes } from "./Strokes.tsx";
+
+/** Un arc, en degrés, dans le sens des aiguilles depuis la droite. */
+function arc(x: number, y: number, r: number, from: number, to: number): Point[] {
+  return Array.from({ length: 9 }, (_, i) => {
+    const angle = ((from + ((to - from) * i) / 8) * Math.PI) / 180;
+    return [x + r * Math.cos(angle), y + r * Math.sin(angle)] as Point;
+  });
+}
+
+const circle = (x: number, y: number, r: number): Point[] => [
+  ...arc(x, y, r, 0, 180),
+  ...arc(x, y, r, 180, 360),
+];
+
+const waves: Point[][] = [
+  arc(12, 19, 14, 225, 315),
+  arc(12, 19, 9, 225, 315),
+  arc(12, 19, 4, 225, 315),
+  [[12, 19], [12.1, 19]],
+];
+
+const ICONS = {
+  map: [
+    [[3, 6], [9, 4], [15, 6], [21, 4], [21, 18], [15, 20], [9, 18], [3, 20], [3, 6]],
+    [[9, 4], [9, 18]],
+    [[15, 6], [15, 20]],
+  ],
+  route: [
+    circle(6, 19, 2.5),
+    circle(18, 5, 2.5),
+    [[9, 19], [16, 19], ...arc(16, 15.5, 3.5, 90, -90), [8, 12], ...arc(8, 8.5, 3.5, 90, 270), [15, 5]],
+  ],
+  user: [circle(12, 8, 4), [[4, 21], ...arc(12, 21, 8, 180, 360), [20, 21]]],
+  wifi: waves,
+  wifiOff: [...waves, [[3, 3], [21, 21]]],
+  video: [
+    [[3, 7], [15, 7], [15, 17], [3, 17], [3, 7]],
+    [[15, 11], [21, 7], [21, 17], [15, 13]],
+  ],
+  close: [
+    [[6, 6], [18, 18]],
+    [[18, 6], [6, 18]],
+  ],
+  back: [
+    [[20, 12], [4, 12]],
+    [[10, 6], [4, 12], [10, 18]],
+  ],
+} satisfies Record<string, Point[][]>;
+
+export type IconName = keyof typeof ICONS;
+
+export function Icon({ name, color }: { name: IconName; color: string }) {
+  return (
+    <View style={{ width: size.icon, height: size.icon }} importantForAccessibility="no-hide-descendants">
+      <Strokes lines={ICONS[name]} color={color} thickness={2} />
+    </View>
+  );
+}
