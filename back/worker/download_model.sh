@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Télécharge les poids d'un modèle, s'ils ne sont pas déjà là.
 # Usage : download_model.sh <environnement> <pose|depth> <fichier-de-destination>
-# pose : modèle de position, 4,6 Go. depth : modèle de distances, 1,3 Go, facultatif.
+# pose : modèle de position, 4,6 Go. depth : modèle de distances, 3,5 Go, facultatif.
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/third_party.env"
 VENV="$1" MODEL="$2" TARGET="$3"

@@ -1,4 +1,4 @@
-"""Étape 3 : entraînement des Gaussian splats."""
+"""Étape 4 : entraînement des Gaussian splats."""
 
 import json
 import math
@@ -16,7 +16,7 @@ from .depth import FILE as DEPTH_FILE
 from .depth import DepthGuide
 
 NAME = "splats"
-VERSION = 3
+VERSION = 4
 SH_C0 = 0.28209479177387814
 CHECK_EVERY = 1_000  # itérations entre deux contrôles de la qualité
 MAX_DROP_DB = 3.0  # au-delà, la scène s'effondre : on garde la meilleure version
@@ -195,7 +195,9 @@ def train(
 
     guide = DepthGuide.load(poses / DEPTH_FILE, k, (width, height))
 
-    held = [i for i in range(count) if i % settings.holdout_every == settings.holdout_every // 2]
+    # Jamais une image ajoutée dans un virage : la mesure porte sur les mêmes instants sans elles.
+    main = [i for i, item in enumerate(index) if not item.get("extra")]
+    held = main[settings.holdout_every // 2 :: settings.holdout_every]
     training = [i for i in range(count) if i not in held]
 
     if saved is None:

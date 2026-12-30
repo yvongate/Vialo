@@ -1,6 +1,7 @@
 """Commande `vialo-worker` : enchaîne les étapes et écrit toujours report.json."""
 
 import argparse
+import contextlib
 import json
 import shutil
 import sys
@@ -16,7 +17,7 @@ from .contracts import Capture, Manifest, Rejected, Report
 from .stages import file_digest, run_stage, stage_key
 
 EXIT_CODES = {"succeeded": 0, "partial": 0, "failed": 1, "rejected": 2}
-STAGES = ("frames", "poses", "depth", "splats", "export")
+STAGES = ("frames", "deblur", "poses", "depth", "splats", "export")
 # Sur le salon d'essai : 28,6 dB pour une bonne scène, 13,4 dB pour une scène effondrée.
 MIN_PSNR_DB = 20.0
 # Ce que chaque qualité change ; les autres réglages gardent leur valeur par défaut.
@@ -65,6 +66,7 @@ def reconstruct(
     save_dir: Path | None,
     depth_weight: float | None,
     depth_checkpoint: Path | None,
+    deblurring: bool,
 ) -> None:
     capture = Capture.model_validate_json((source / "capture.json").read_text(encoding="utf-8"))
     report.capture_id = capture.capture_id
@@ -93,7 +95,21 @@ def reconstruct(
     if until == "frames":
         return
 
-    from . import depth_model, export, pose_model, splats  # demandent PyTorch
+    from . import deblur, depth_model, export, pose_model, splats  # demandent PyTorch
+
+    if deblurring:
+        deblur_settings = deblur.DeblurSettings()
+        filmed = images
+        images = step(  # mêmes fichiers que l'étape précédente, en plus net
+            deblur.NAME,
+            deblur.VERSION,
+            asdict(deblur_settings),
+            lambda out: deblur.sharpen(video, filmed, out, deblur_settings),
+        )
+        if (images / deblur.PREVIEW).exists():
+            shutil.copyfile(images / deblur.PREVIEW, output / deblur.PREVIEW)
+    if until == "deblur":
+        return
 
     pose_settings = poses.PoseSettings()
     height = capture.camera_height_m
@@ -172,7 +188,13 @@ def publish(capture: Capture, exported: Path, trained: Path, output: Path) -> No
         (output / "manifest.json").write_bytes(b"")
     for name in ("scene.spz", "flythrough.mp4"):
         shutil.copyfile(exported / name, output / name)
-    shutil.copytree(trained / "previews", output / "previews", dirs_exist_ok=True)
+    previews = output / "previews"
+    shutil.copytree(trained / "previews", previews, dirs_exist_ok=True)
+    current = {preview.name for preview in (trained / "previews").iterdir()}
+    for preview in previews.iterdir():
+        if preview.name not in current:  # aperçu d'une reconstruction précédente
+            with contextlib.suppress(OSError):
+                preview.unlink()
     (output / "manifest.json").write_text(manifest.model_dump_json(indent=2), encoding="utf-8")
 
 
@@ -186,6 +208,7 @@ def run(
     save_dir: Path | None = None,
     depth_weight: float | None = None,
     depth_checkpoint: Path | None = None,
+    deblurring: bool = True,
 ) -> Report:
     output.mkdir(parents=True, exist_ok=True)
     work.mkdir(parents=True, exist_ok=True)
@@ -202,6 +225,7 @@ def run(
             save_dir,
             depth_weight,
             depth_checkpoint,
+            deblurring,
         )
         report.status = "succeeded" if until == "export" else "partial"
     except Rejected as error:
@@ -229,6 +253,9 @@ def main() -> None:
     parser.add_argument(
         "--depth-checkpoint", type=Path, help="poids du modèle de distances (facultatif)"
     )
+    parser.add_argument(
+        "--no-deblur", action="store_true", help="garder le flou des virages, pour comparer"
+    )
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -242,6 +269,7 @@ def main() -> None:
         args.save_dir,
         args.depth_weight,
         args.depth_checkpoint,
+        not args.no_deblur,
     )
     print(report.model_dump_json(indent=2))
     sys.exit(EXIT_CODES[report.status])

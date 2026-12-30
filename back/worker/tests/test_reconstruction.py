@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import torch
 
-from vialo_worker import cli, export, frames, poses, splats
+from vialo_worker import cli, deblur, export, frames, poses, splats
 from vialo_worker.contracts import Capture, Manifest, Rejected
 from vialo_worker.coords import FLIP
 from vialo_worker.depth import DepthGuide
@@ -222,6 +222,22 @@ def test_distances_take_part_in_the_training(trained, tmp_path, monkeypatch):
     assert 0 < train("free", 0.0)["depth_gap_percent"] < 100
 
 
+def test_images_added_in_turns_train_but_are_never_measured(trained, tmp_path):
+    folder, _ = trained
+    (tmp_path / "f").mkdir()
+    (tmp_path / "s").mkdir()
+    index = json.loads((folder / "f" / "frames.json").read_text())
+    for i, item in enumerate(index):
+        item["file"] = str(folder / "f" / item["file"])
+        item["extra"] = i in (2, 4)  # l'image 4 serait mesurée sans cette marque
+    (tmp_path / "f" / "frames.json").write_text(json.dumps(index))
+    settings = splats.SplatSettings(iterations=1, align_steps=1)
+    args = tmp_path / "f", folder / "p", tmp_path / "s", settings, small_rasterizer, "cpu"
+    assert splats.train(*args, use_mcmc=False)["holdout_images"] == 2
+    training = torch.load(tmp_path / "s" / "splats.pt", weights_only=True)["training"]
+    assert sorted(set(range(16)) - set(training)) == [6, 14]
+
+
 def test_interrupted_training_resumes_from_its_last_save(trained, tmp_path):
     folder, results = trained
     settings = splats.SplatSettings(iterations=80, pose_start=40, align_steps=10)
@@ -284,18 +300,19 @@ def test_worker_refuses_a_bad_scene(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(cli, "require_gpu", lambda checkpoint: tmp_path / "pose.pt")
     monkeypatch.setattr(frames, "extract", lambda *args: {})
+    monkeypatch.setattr(deblur, "sharpen", lambda *args: {})
     monkeypatch.setattr(poses, "estimate", lambda *args: {})
     used = []
 
     def train(images, cameras, out, settings, **kw):
-        used.append((settings.iterations, settings.depth_weight))
+        used.append((images.name, settings.iterations, settings.depth_weight))
         return {"psnr_holdout_aligned": 13.4}
 
     monkeypatch.setattr(splats, "train", train)
     folders = tmp_path / "in", tmp_path / "out", tmp_path / "work"
     report = cli.run(*folders, quality="max")
-    cli.run(*folders, quality="max", depth_weight=0)
-    assert used == [(30_000, 1.0), (30_000, 0)]
+    cli.run(*folders, quality="max", depth_weight=0, deblurring=False)
+    assert used == [("deblur", 30_000, 1.0), ("frames", 30_000, 0)]
     assert (report.status, report.code) == ("rejected", "low_quality")
     assert not (tmp_path / "out" / "manifest.json").exists()
 
@@ -311,11 +328,18 @@ def test_result_replaces_the_previous_one_without_deleting_it(tmp_path, monkeypa
     capture = Capture(capture_id="00000000-0000-4000-8000-000000000000")
     manifest = output / "manifest.json"
     manifest.write_text("ancien")
+    # Un aperçu a le même nom qu'un ancien ; l'autre ancien ne correspond plus à rien.
+    (output / "previews").mkdir()
+    (output / "previews" / "00004.jpg").write_bytes(b"ancien")
+    (output / "previews" / "00076.jpg").write_bytes(b"ancien")
+    (trained / "previews" / "00004.jpg").write_bytes(b"nouveau")
+    remove = Path.unlink
 
-    def forbidden(self, missing_ok=False):
-        raise AssertionError("un fichier d'un autre compte ne doit pas être supprimé")
+    def careful(self, missing_ok=False):
+        assert self.name == "00076.jpg", "un fichier à remplacer ne doit pas être supprimé"
+        remove(self, missing_ok)
 
-    monkeypatch.setattr(Path, "unlink", forbidden)
+    monkeypatch.setattr(Path, "unlink", careful)
     with pytest.raises(FileNotFoundError):  # la vidéo manque : résultat incomplet
         cli.publish(capture, exported, trained, output)
     assert manifest.read_bytes() == b""
@@ -324,6 +348,8 @@ def test_result_replaces_the_previous_one_without_deleting_it(tmp_path, monkeypa
     cli.publish(capture, exported, trained, output)
     assert len(Manifest.model_validate_json(manifest.read_text()).path) == 2
     assert (output / "scene.spz").read_bytes() == b"nouvelle scene"
+    previews = {file.name: file.read_bytes() for file in (output / "previews").iterdir()}
+    assert previews == {"00004.jpg": b"nouveau"}
 
 
 def test_every_quality_uses_known_settings():

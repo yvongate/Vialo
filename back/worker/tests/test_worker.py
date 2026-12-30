@@ -12,7 +12,7 @@ import pytest
 from vialo_worker import cli
 from vialo_worker.contracts import Rejected
 from vialo_worker.coords import camera_to_published, points_to_published
-from vialo_worker.frames import FrameSettings, extract
+from vialo_worker.frames import MOTION_FILE, FrameSettings, _Candidate, _choose, extract
 from vialo_worker.stages import run_stage
 
 FFMPEG = shutil.which("ffmpeg")
@@ -21,15 +21,15 @@ TEXTURE = np.random.default_rng(0).integers(0, 255, (60, 200, 3), np.uint8)
 TEXTURE = cv2.resize(TEXTURE, (1600, 480), interpolation=cv2.INTER_NEAREST)
 
 
-def make_video(path, seconds=6.0, fps=24, blurry=lambda i: False, times=None):
-    """Texture qui défile ; `times` impose des horodatages en millisecondes."""
+def make_video(path, seconds=6.0, fps=24, blurry=lambda i: False, times=None, place=None):
+    """Texture qui défile ; `times` impose des horodatages en millisecondes, `place` le défilement."""
     with av.open(str(path), "w") as out:
         stream = out.add_stream("libx264", rate=fps)
         codec = stream.codec_context
         codec.width, codec.height, codec.pix_fmt = 640, 480, "yuv420p"
         codec.time_base = Fraction(1, 1000)
         for i in range(len(times) if times else int(seconds * fps)):
-            image = TEXTURE[:, (i * 4) % 900 :][:, :640]
+            image = TEXTURE[:, place(i) if place else (i * 4) % 900 :][:, :640]
             if blurry(i):
                 image = cv2.GaussianBlur(image, (0, 0), 6)
             frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(image), format="rgb24")
@@ -52,6 +52,46 @@ def test_picks_the_sharp_frame_of_each_window(tmp_path):
     metrics, kept = do_extract(video, tmp_path / "o")
     assert metrics["frames_decoded"] == 144
     assert [round(f["time_s"] * 24) for f in kept] == [6 * n + 3 for n in range(24)]
+
+
+def test_keeps_more_images_when_the_view_turns_faster(tmp_path):
+    # Défilement lent, puis de plus en plus rapide entre 2 et 3 secondes, puis lent.
+    def place(i):
+        return 2 * i + round(0.7 * min(max(i - 48, 0), 24) ** 2)
+
+    # Une fenêtre du virage est floue : le flou vient du mouvement, on la garde quand même.
+    video = make_video(tmp_path / "v.mp4", place=place, blurry=lambda i: 60 <= i < 66)
+    metrics, kept = do_extract(video, tmp_path / "o")
+    times = [f["time_s"] for f in kept]
+    assert times == sorted(times)
+    assert min(np.diff(times)) > 0
+    per_window = np.bincount([int(t * 4) for t in times], minlength=24)
+    assert (np.delete(per_window, [8, 9, 10, 11]) == 1).all()
+    assert per_window[8] < per_window[10] < per_window[11]
+    assert metrics["frames_too_blurry"] == 0
+    assert metrics["frames_added_in_turns"] == sum(f["extra"] for f in kept) == len(kept) - 24
+    # Entre deux images gardées, la vue ne glisse jamais de plus de deux parts.
+    places = [place(f["number"]) for f in kept]
+    assert max(np.diff(places)) < 0.21 * 480
+    # Le glissement et la netteté de toute la vidéo sont gardés pour l'étape suivante.
+    motion = np.load(tmp_path / "o" / MOTION_FILE)
+    assert [round(motion["sharpness"][f["number"]], 2) for f in kept] == [
+        f["sharpness"] for f in kept
+    ]
+    assert motion["slide"][1:] == pytest.approx(
+        np.diff([place(i) for i in range(144)]) / 480, abs=0.01
+    )
+    assert len(list((tmp_path / "o" / "images").iterdir())) == len(kept)
+
+
+def test_keeps_the_sharpest_image_of_each_part_of_a_turn():
+    # Le téléphone compense une partie du mouvement : la netteté change d'une image à l'autre.
+    sharp = [5, 9, 5, 4, 4, 8, 4, 4, 4, 4, 4, 7, 3, 2, 3, 3]
+    window = [_Candidate(i, i / 60, None, s, 0.0 if i == 0 else 0.026) for i, s in enumerate(sharp)]
+    chosen, slid = _choose(window, FrameSettings())
+    assert slid == pytest.approx(0.39)
+    # La dernière part n'a rien d'assez net.
+    assert [(image.number, extra) for image, extra in chosen] == [(1, False), (5, True), (11, True)]
 
 
 def test_drops_a_fully_blurry_window(tmp_path):

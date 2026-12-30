@@ -2,7 +2,7 @@
 title: "Vialo : architecture du cœur"
 status: final
 created: "2026-12-25"
-updated: "2026-12-26"
+updated: "2026-12-29"
 ---
 
 # Vialo : architecture du cœur
@@ -12,7 +12,7 @@ updated: "2026-12-26"
 - [Context and inherited invariants](#context-and-inherited-invariants) : but, périmètre, contraintes
 - [Design paradigm and boundaries](#design-paradigm-and-boundaries) : les quatre blocs et leurs dépendances
 - [AI and probabilistic boundaries](#ai-and-probabilistic-boundaries) : ce que les modèles décident, contrôles de qualité
-- [Invariants and decisions](#invariants-and-decisions) : règles AD-1 à AD-8
+- [Invariants and decisions](#invariants-and-decisions) : règles AD-1 à AD-9
 - [Consistency conventions](#consistency-conventions) : nommage, formats, repère 3D
 - [Stack](#stack) : versions
 - [Structural seed and operations](#structural-seed-and-operations) : dossiers, états, coûts
@@ -25,6 +25,7 @@ Une personne filme une rue ou un intérieur avec son téléphone, en marchant et
 
 - **Périmètre :** import d'une vidéo, reconstruction, navigation avec vue vers l'avant. La capture dans l'application vient plus tard. La carte mondiale, les comptes et la modération sont hors périmètre.
 - **Indépendance :** aucun logiciel tiers à installer ou à piloter. Les bibliothèques sont permises.
+- **Objectif :** la scène reste nette même si la personne filme un peu vite ou tourne sur elle-même.
 - **Matériel :** le PC de développement n'a pas de GPU NVIDIA. La reconstruction tourne sur un GPU loué.
 
 ## Design paradigm and boundaries
@@ -50,9 +51,23 @@ flowchart LR
 | `back/launcher` | le démarrage et l'arrêt des machines GPU | le contenu de la reconstruction |
 | `back/worker` | la reconstruction | la base, l'API, l'hébergeur |
 
+Le worker enchaîne ces étapes. Chacune lit les fichiers des précédentes et écrit les siens.
+
+```mermaid
+flowchart LR
+  F["frames : choisir les images"] --> D["deblur : enlever le flou"]
+  D --> P["poses : positions et distances"]
+  P --> C["depth : compléter les distances (facultatif)"]
+  C --> G["splats : entraîner la scène"]
+  P --> G
+  G --> E["export : publier"]
+```
+
 ## AI and probabilistic boundaries
 
 - Les modèles produisent seulement les poses, la profondeur et les splats. Du code déterministe décide des états, des coûts et de la publication.
+- La correction du flou n'utilise aucun modèle : elle combine les images voisines de la vidéo et n'invente aucun détail.
+- Les positions données par le modèle sont ensuite corrigées par le calcul, à partir des détails communs aux images. Un détail sur dix sert seulement à vérifier la correction, qui est refusée si elle n'améliore rien.
 - Le modèle de poses est derrière une interface unique (`pose_model.py`), comme le modèle de distances facultatif (`depth_model.py`) : on peut les remplacer sans toucher au reste.
 - Le worker garde des images hors entraînement et mesure le rendu sur elles. Les seuils de publication seront fixés après le premier essai réel.
 - Une scène sous les seuils passe à l'état `rejected` avec une raison lisible. Elle n'est pas publiée.
@@ -72,7 +87,7 @@ flowchart LR
 ### AD-3 — Pas de floutage pendant le développement, pas de scène publique sans floutage
 - **Binds:** `back/worker`, `back/api`
 - **Prevents:** des visages ou des plaques mis en ligne dans une scène 3D, où ils sont très difficiles à effacer.
-- **Rule:** Le worker ne floute rien pour le moment et écrit `anonymized: false` dans `manifest.json`. L'API ne sert ces scènes qu'en local ou en privé. L'étape de floutage s'insérera entre l'extraction des images et le calcul des poses.
+- **Rule:** Le worker ne floute rien pour le moment et écrit `anonymized: false` dans `manifest.json`. L'API ne sert ces scènes qu'en local ou en privé. L'étape de floutage s'insérera entre la correction du flou de mouvement et le calcul des poses : avant, les images voisines pourraient faire réapparaître un visage ou une plaque.
 - **Why:** le floutage n'aide pas à juger la qualité 3D, qui est la première inconnue.
 
 ### AD-4 — Étapes reprenables
@@ -100,6 +115,12 @@ flowchart LR
 - **Binds:** `back/api`, `back/worker`
 - **Prevents:** des images couchées, des couleurs fausses ou une cadence irrégulière selon le téléphone.
 - **Rule:** L'API accepte MP4 et MOV, conserve le fichier d'origine intact et refuse une vidéo trop longue avant tout calcul GPU. Le worker applique la rotation, convertit le HDR et lit les horodatages réels des images. La limite est de 60 secondes.
+
+### AD-9 — La netteté se retrouve avant la 3D
+- **Binds:** `back/worker`
+- **Prevents:** une scène floue dans les virages, où toutes les images sont étalées.
+- **Rule:** L'étape `frames` ajoute des images quand la vue tourne vite, et prend à chaque fois la plus nette. L'étape `deblur` corrige ensuite chaque image étalée avec les plus nettes de ses voisines dans la vidéo d'origine. Le flou supposé au départ à une image ne dépasse pas celui que montrent ses contours les plus fins ; la comparaison avec les voisines l'ajuste ensuite. Toutes les étapes suivantes lisent les images corrigées. Un point sur lequel les voisines ne sont pas d'accord (objet qui bouge, reflet) reste comme il a été filmé.
+- **Why:** mesuré sur une vraie vidéo : corriger les images avant l'entraînement rend plus de détails que simuler le flou pendant l'entraînement, et ne l'allonge pas. La durée de pose et le mouvement exact se déduisent des images : une vidéo importée ne les donne pas. La vitesse visible ne suffit pas : sans doute parce que l'objectif du téléphone compense une partie du mouvement, le vrai flou varie du simple au double entre deux images prises à la même vitesse. En supposer trop laisse des traits en écho autour des contours.
 
 ## Consistency conventions
 
@@ -155,4 +176,4 @@ back/worker/      Dockerfile et étapes de reconstruction
 
 ## Open questions
 
-- La reconstruction donne-t-elle une qualité suffisante sur une vidéo de téléphone ? Réponse au premier essai réel, sur un salon ou un autre petit lieu avant une rue.
+- La scène reste-t-elle nette quand la personne fait un tour complet rapide sur elle-même ? Pas encore essayé. Sur un salon filmé normalement, la scène atteint 35 dB sur des images jamais montrées à l'entraînement, virages compris.

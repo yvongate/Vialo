@@ -1,4 +1,4 @@
-"""Étape 4 : passage au repère publié, scene.spz, trajet et vidéo de contrôle."""
+"""Étape 5 : passage au repère publié, scene.spz, trajet et vidéo de contrôle."""
 
 import gzip
 import itertools

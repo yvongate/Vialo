@@ -28,6 +28,9 @@ INTRO = """# Vialo : reconstruction 3D d'une vidéo
 **Qualité** : `maximale` demande environ 2 h de calcul, `normale` environ 30 min. Le choix se fait
 dans la cellule « Préparation ».
 
+**Virages** : quand le téléphone tourne, ses images sont floues. `corrigés` retrouve l'image nette
+avec les images voisines de la vidéo, avant le calcul de la 3D. `d'origine` sert à comparer.
+
 **Guidage** : l'entraînement vérifie aussi les distances, pour des murs plus plats et moins de points
 flottants. `complet` ajoute un second modèle, qui voit aussi le haut et le bas de l'image. `simple` et
 `aucun` servent à comparer : chaque choix a son propre fichier de résultat.
@@ -40,6 +43,7 @@ sauvegarde. Ne partagez ni ce notebook ni les résultats : rien n'est flouté.""
 
 PREPARE = """#@title Préparation
 QUALITE = "maximale"  #@param ["maximale", "normale"]
+VIRAGES = "corrigés"  #@param ["corrigés", "d'origine"]
 GUIDAGE = "complet"  #@param ["complet", "simple", "aucun"]
 
 import base64, io, json, os, shutil, subprocess, uuid, zipfile
@@ -85,8 +89,12 @@ shutil.copyfile(videos[0], source / f"video{videos[0].suffix.lower()}")
 capture = {"schema_version": 1, "capture_id": str(uuid.uuid4()), "camera_height_m": CAMERA_HEIGHT_M}
 (source / "capture.json").write_text(json.dumps(capture))
 quality = {"maximale": "max", "normale": "standard"}[QUALITE]
-(TMP / "env.sh").write_text(f"export STORE='{store}' QUALITY={quality} GUIDE={GUIDAGE}\\n")
-print("Vidéo :", videos[0].name, "| qualité :", QUALITE, "| guidage :", GUIDAGE)
+sharp = "oui" if VIRAGES == "corrigés" else "non"
+(TMP / "env.sh").write_text(
+    f"export STORE='{store}' QUALITY={quality} GUIDE={GUIDAGE} SHARP={sharp}\\n"
+)
+print("Vidéo :", videos[0].name, "| qualité :", QUALITE)
+print("Virages :", VIRAGES, "| guidage :", GUIDAGE)
 print("Résultats dans :", store)"""
 
 INSTALL = """%%bash
@@ -110,14 +118,16 @@ export CUDA_VISIBLE_DEVICES=0 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True P
 WORK=/tmp/vialo/work
 JOURNAL="$STORE/resultat/journal.txt"  # rangé avec le résultat
 mkdir -p "$WORK" "$STORE/resultat"
-echo "=== $(date) qualité $QUALITY, guidage $GUIDE" >> "$JOURNAL"
+echo "=== $(date) qualité $QUALITY, guidage $GUIDE, virages corrigés : $SHARP" >> "$JOURNAL"
 set -o pipefail
-STAGES="frames poses splats export" OPTIONS=(--depth-weight 1)
+OPTIONS=(--depth-weight 1) DEBLUR=deblur DEPTH=
 if [ "$GUIDE" = aucun ]; then OPTIONS=(--depth-weight 0); fi
 if [ "$GUIDE" = complet ]; then
-  STAGES="frames poses depth splats export"
+  DEPTH=depth
   OPTIONS+=(--depth-checkpoint /tmp/vialo/models/depth.safetensors)
 fi
+if [ "$SHARP" = non ]; then DEBLUR= OPTIONS+=(--no-deblur); fi
+STAGES="frames $DEBLUR poses $DEPTH splats export"
 # Reprise après une coupure : on repart des étapes déjà sauvegardées.
 if [ -z "$(ls -A "$WORK")" ] && [ -f "$STORE/etapes.tar" ]; then tar -xf "$STORE/etapes.tar" -C "$WORK"; fi
 for stage in $STAGES; do
@@ -154,10 +164,13 @@ if report["status"] == "succeeded":
     command = ["ffmpeg", "-y", "-v", "error", "-i", str(result / "flythrough.mp4")]
     subprocess.run([*command, "-vf", "scale=400:-2", str(light)], check=True)
     display(Video(str(light), embed=True))
+    if VIRAGES == "corrigés" and (result / "nettete.jpg").exists():
+        print("Virages : à gauche l'image filmée, à droite la même, corrigée.")
+        display(Image(str(result / "nettete.jpg"), width=800))
     if GUIDAGE == "complet":
         print("Distances : la photo, celles qu'on avait, celles d'aujourd'hui. Noir : inconnu.")
         display(Image(str(result / "distances.jpg"), width=600))
-    name = f"vialo-resultat-{GUIDAGE}"
+    name = f"vialo-resultat-{GUIDAGE}" + ("-net" if VIRAGES == "corrigés" else "")
     shutil.make_archive(str(store / name), "zip", result)
     print("À télécharger :", store / f"{name}.zip")
 else:

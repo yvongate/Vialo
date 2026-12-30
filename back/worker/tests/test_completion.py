@@ -12,7 +12,7 @@ import pytest
 import torch
 from test_reconstruction import WALLS, cast
 
-from vialo_worker import cli, completion, depth, depth_model, frames, poses, splats
+from vialo_worker import cli, completion, deblur, depth, depth_model, frames, poses, splats
 from vialo_worker.quiet import quiet
 
 COUNT, SIZE = 12, (180, 320)
@@ -115,31 +115,42 @@ def test_edges_of_objects_are_not_trusted():
     assert sharp[:, :16].all() and sharp[:, 24:].all()
 
 
-def test_model_output_becomes_one_map_per_image(tmp_path, monkeypatch):
+@pytest.mark.parametrize("unstable", [False, True], ids=["normal", "calcul instable"])
+def test_model_output_becomes_one_map_per_image(tmp_path, monkeypatch, unstable):
     class Network(torch.nn.Module):
-        def __init__(self):
+        def __init__(self, width):
             super().__init__()
-            self.gain = torch.nn.Parameter(torch.zeros(1))
+            assert width == 8
+            self.encoder = torch.nn.Module()
+            self.encoder.cls_token = torch.nn.Parameter(torch.zeros(1, 1, width))
 
-        def forward(self, x):
-            assert x.shape == (1, 1, 3, 504, 280)
-            sky = torch.zeros(1, 1, 504, 280)
-            sky[..., :100, :] = 1
-            return {"depth": x[:, :, 0] * 0 + self.gain, "sky": sky}
+        def infer_video(self, frames, window, overlap):
+            assert (window, overlap) == (16, 4)
+            for frame in frames:
+                assert frame.shape == (3, 960, 544)
+                inverse = torch.full((960, 544), 0.4)
+                inverse[:100] = 0  # le ciel, infiniment loin
+                inverse[500, 200] = float("nan") if unstable else 0.4
+                yield {"inverse_depth": inverse}
 
     engine = types.ModuleType("engine")
     engine.build_network = Network
     monkeypatch.setitem(sys.modules, "vialo_worker._depth_engine", engine)
     reader = types.ModuleType("safetensors.torch")
-    reader.load_file = lambda path: {"model.gain": torch.tensor([2.5])}
+    reader.load_file = lambda path, device: {"encoder.cls_token": torch.zeros(1, 1, 8)}
     monkeypatch.setitem(sys.modules, "safetensors", types.ModuleType("safetensors"))
     monkeypatch.setitem(sys.modules, "safetensors.torch", reader)
     image = np.full((1920, 1072, 3), 124, np.uint8)
     (tmp_path / "a.jpg").write_bytes(cv2.imencode(".jpg", image)[1].tobytes())
     assert abs(depth_model.prepare(tmp_path / "a.jpg")).max() < 0.4  # gris moyen : près de zéro
-    maps = depth_model.predict([tmp_path / "a.jpg"] * 2, tmp_path / "poids", "cpu")
-    assert maps.shape == (2, 504, 280)
-    assert (maps[:, :100] == 0).all() and (maps[:, 100:] == 2.5).all()
+    files = [tmp_path / "a.jpg"] * 2
+    if unstable:
+        with pytest.raises(RuntimeError, match="n'a pas pu lire"):
+            depth_model.predict(files, tmp_path / "poids", "cpu")
+        return
+    maps = depth_model.predict(files, tmp_path / "poids", "cpu")
+    assert maps.shape == (2, 960, 544)
+    assert (maps[:, :100] == 0).all() and np.allclose(maps[:, 100:], 2.5)
 
 
 def test_worker_trains_with_the_completed_distances(tmp_path, monkeypatch):
@@ -148,7 +159,13 @@ def test_worker_trains_with_the_completed_distances(tmp_path, monkeypatch):
     capture = {"schema_version": 1, "capture_id": "00000000-0000-4000-8000-000000000000"}
     (tmp_path / "in" / "capture.json").write_text(json.dumps(capture))
     monkeypatch.setattr(cli, "require_gpu", lambda checkpoint: tmp_path / "pose.pt")
+
+    def sharpen(video, images, out, settings):
+        (out / deblur.PREVIEW).write_bytes(b"image")
+        return {}
+
     monkeypatch.setattr(frames, "extract", lambda *args: {})
+    monkeypatch.setattr(deblur, "sharpen", sharpen)
     monkeypatch.setattr(poses, "estimate", lambda *args: {})
     used = []
 
@@ -168,8 +185,10 @@ def test_worker_trains_with_the_completed_distances(tmp_path, monkeypatch):
     assert (missing.code, used) == ("invalid_input", [])
     weights.write_bytes(b"poids")
     report = cli.run(*folders, until="splats", depth_checkpoint=weights)
-    assert [stage.name for stage in report.stages] == ["frames", "poses", "depth", "splats"]
+    names = [stage.name for stage in report.stages]
+    assert names == ["frames", "deblur", "poses", "depth", "splats"]
     assert (tmp_path / "out" / completion.PREVIEW).exists()
+    assert (tmp_path / "out" / deblur.PREVIEW).exists()
     cli.run(*folders, until="splats")
     assert used == ["depth", "poses"]
 

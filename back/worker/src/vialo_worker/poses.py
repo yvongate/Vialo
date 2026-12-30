@@ -1,14 +1,15 @@
-"""Étape 2 : position de chaque caméra, échelle en mètres et nuage de points de départ."""
+"""Étape 3 : position de chaque caméra, échelle en mètres et nuage de points de départ."""
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 from . import depth as depth_guide
+from .alignment import AlignmentSettings, refine
 from .contracts import Rejected
 from .geometry import (
     consistent_mask,
@@ -22,7 +23,7 @@ from .geometry import (
 )
 
 NAME = "poses"
-VERSION = 2
+VERSION = 4
 Predictor = Callable[[list[Path]], dict[str, np.ndarray]]
 
 
@@ -32,6 +33,7 @@ class PoseSettings:
     min_confidence_percentile: float = 20
     # Déplacement minimal, en part de la profondeur médiane. En dessous, pas de relief possible.
     min_travel_ratio: float = 0.1
+    alignment: AlignmentSettings = field(default_factory=AlignmentSettings)
 
 
 def estimate(
@@ -64,6 +66,10 @@ def estimate(
         raise Rejected(
             "no_motion", "La caméra ne se déplace presque pas. Marchez au lieu de pivoter."
         )
+
+    c2w, k_image, depth, k_grid, fixes = refine(
+        images, c2w, k_image, depth, k_grid, settings.alignment
+    )
 
     world = np.eye(4)
     world[:3, :3] = level_rotation(c2w)
@@ -114,6 +120,7 @@ def estimate(
     path_m = float(np.linalg.norm(np.diff(c2w[:, :3, 3], axis=0), axis=1).sum())
     return {
         "points": len(points_all),
+        **fixes,
         "consistent_share": round(float(np.mean(kept)), 3),
         "guided_image_share": round(float(np.mean(kept) * seen_height), 3),
         "path_length_m": round(path_m, 2),

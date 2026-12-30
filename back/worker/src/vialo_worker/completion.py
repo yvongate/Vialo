@@ -2,8 +2,8 @@
 
 Le modèle de position donne des distances justes, mais seulement là où plusieurs images se recoupent,
 et jamais tout en haut ni tout en bas d'une image en hauteur. Le modèle de distances voit toute
-l'image, mais juge chaque image seule : son échelle et ses pentes dérivent. On recale donc le second
-sur le premier, puis on ne garde que ce que les images voisines confirment.
+l'image, mais seulement quelques images à la fois : son échelle et ses pentes dérivent. On recale donc
+le second sur le premier, puis on ne garde que ce que les images voisines confirment.
 
 Les zones ajoutées reçoivent aussi des points de départ. Sans eux, l'entraînement y laisse quelques
 splats géants, à la bonne distance mais flous : il multiplie surtout ceux qui existent déjà.
@@ -21,7 +21,7 @@ from . import depth as depth_guide
 from .geometry import consistent_mask, cropped_rows, transform, unproject
 
 NAME = "depth"
-VERSION = 2
+VERSION = 3
 PREVIEW = "distances.jpg"
 # Images -> distance de chaque pixel (images x H x W), à une échelle près. 0 : pas de distance.
 Predictor = Callable[[list[Path]], np.ndarray]

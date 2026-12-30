@@ -95,13 +95,37 @@ def to_upright_rgb(frame: av.VideoFrame, long_side: int) -> np.ndarray:
     return np.ascontiguousarray(np.rot90(rgb, turns))
 
 
-def sharpness(frame: av.VideoFrame, long_side: int = 640) -> float:
-    """Variance du laplacien à taille fixe, pour comparer des vidéos de définitions différentes."""
+def thumbnail(frame: av.VideoFrame, long_side: int) -> np.ndarray:
+    """Petite image en gris, dans le sens d'enregistrement."""
     ratio = min(1.0, long_side / max(frame.width, frame.height))
-    gray = frame.reformat(
+    return frame.reformat(
         width=round(frame.width * ratio / 2) * 2,
         height=round(frame.height * ratio / 2) * 2,
         format="gray",
         interpolation="AREA",
     ).to_ndarray()
-    return float(cv2.Laplacian(gray, cv2.CV_64F).var())
+
+
+def sharpness(frame: av.VideoFrame, long_side: int = 640) -> float:
+    """Variance du laplacien à taille fixe, pour comparer des vidéos de définitions différentes."""
+    return float(cv2.Laplacian(thumbnail(frame, long_side), cv2.CV_64F).var())
+
+
+def slide(before: np.ndarray, after: np.ndarray) -> float:
+    """Glissement de toute la vue entre deux petites images, en part de leur petit côté."""
+    if before.shape != after.shape:
+        return 0.0
+    # Une fenêtre douce : sans elle, les bords de l'image comptent comme un motif immobile.
+    window = cv2.createHanningWindow(before.shape[::-1], cv2.CV_32F)
+    moved, _ = cv2.phaseCorrelate(before.astype(np.float32), after.astype(np.float32), window)
+    return float(np.hypot(*moved)) / min(before.shape)
+
+
+def write_jpeg(path: Path, rgb: np.ndarray) -> None:
+    # 4:4:4 : ne pas dégrader une seconde fois les couleurs avant l'entraînement.
+    quality = [cv2.IMWRITE_JPEG_QUALITY, 95]
+    quality += [cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444]
+    ok, data = cv2.imencode(".jpg", cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), quality)
+    if not ok:
+        raise RuntimeError(f"Écriture impossible : {path.name}")
+    path.write_bytes(data.tobytes())
