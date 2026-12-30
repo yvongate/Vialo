@@ -2,7 +2,7 @@
 title: "Vialo : architecture du cœur"
 status: final
 created: "2026-12-25"
-updated: "2026-12-29"
+updated: "2026-12-30"
 ---
 
 # Vialo : architecture du cœur
@@ -109,7 +109,7 @@ flowchart LR
 ### AD-7 — La navigation suit le trajet filmé
 - **Binds:** `front`
 - **Prevents:** un visiteur perdu dans les zones jamais filmées, où l'image se dégrade.
-- **Rule:** La visionneuse déplace le visiteur le long du trajet de `manifest.json` et limite l'écart et l'angle de vue. Le visiteur avance, recule et regarde un peu sur les côtés. Il ne se retourne pas.
+- **Rule:** La visionneuse déplace le visiteur le long du trajet de `manifest.json` et limite l'écart et l'angle de vue. Le visiteur avance, recule et regarde un peu sur les côtés. Il ne se retourne pas. Exception : là où le trajet contient un tour complet sur soi, il regarde tout autour.
 
 ### AD-8 — L'import normalise la vidéo
 - **Binds:** `back/api`, `back/worker`
@@ -144,7 +144,7 @@ Versions relevées sur PyPI et npm le 2026-12-25.
 | FastAPI / Pydantic / SQLAlchemy | 0.168.4 / 2.14.4 / 2.1.10 |
 | SQLite | fournie avec Python ; PostgreSQL après le cœur |
 | PyTorch, CUDA | 2.8.0, 12.8 |
-| Modèle de poses, modèle de distances, moteur de rendu GPU | figés dans un fichier d'installation, hors de Git |
+| Modèle de poses, modèle de distances, moteur de rendu GPU | figés dans `back/worker/third_party.env`, [crédités avec leurs licences](../THIRD_PARTY.md) |
 | Three.js, affichage des splats | figés dans `front/package.json` |
 | Vite / TypeScript | 8.4.6 / 7.1.2 |
 

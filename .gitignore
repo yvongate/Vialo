@@ -27,13 +27,15 @@ dist/
 
 # Réglages propres à un PC
 /uv.toml
+/back/worker/notebook/
 
 # Outils de travail du PC
 /.claude/
 /_bmad/
 /_bmad-output/
 /skills-lock.json
-
-# Paquets extérieurs du worker, propres à ce PC
-/back/worker/third_party.env
-/back/worker/src/vialo_worker/_*_engine.py
+/CLAUDE.md
+/.mcp.json
+/back/README.md
+/front/components/README.md
+front/.directions/

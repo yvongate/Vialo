@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Installe le worker complet sous Linux, dans un environnement Python isolé.
-# Utilisé à l'identique par le Dockerfile et par le notebook d'essai.
+# Utilisé aussi par le Dockerfile.
 # Usage : install_gpu.sh <dossier-de-l-environnement>
 set -euo pipefail
 VENV="$1"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/third_party.env"
 
-# Colab impose ses réglages à uv (dont UV_SYSTEM_PYTHON) : les paquets iraient dans son Python.
+# Certaines machines imposent leurs réglages à uv (dont UV_SYSTEM_PYTHON) : les paquets iraient
+# dans leur Python.
 for name in "${!UV_@}"; do unset "$name"; done
 unset PYTHONPATH PYTHONHOME MPLBACKEND
 export UV_LINK_MODE=copy UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=5

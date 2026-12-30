@@ -1,5 +1,5 @@
 # À charger avec `source cuda_env.sh <environnement>` avant de lancer le worker.
-unset PYTHONPATH PYTHONHOME MPLBACKEND  # réglages de Colab, prévus pour son propre Python
+unset PYTHONPATH PYTHONHOME MPLBACKEND  # réglages de la machine, prévus pour son propre Python
 export VIRTUAL_ENV="$1"
 export CUDA_HOME="$1/cuda"
 export PATH="$1/bin:$CUDA_HOME/bin:$PATH"

@@ -182,7 +182,7 @@ def publish(capture: Capture, exported: Path, trained: Path, output: Path) -> No
         location=capture.location,
         anonymized=False,
     )
-    # Vidé, pas supprimé : dans un dossier Drive partagé, un fichier créé par un autre compte
+    # Vidé, pas supprimé : dans un dossier partagé en ligne, un fichier créé par un autre compte
     # ne peut pas être recréé juste après sa suppression.
     if (output / "manifest.json").exists():
         (output / "manifest.json").write_bytes(b"")

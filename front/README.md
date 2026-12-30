@@ -1,6 +1,7 @@
 # Visionneuse Vialo
 
 Affiche une scène construite par `back/worker` et déplace le visiteur le long du trajet filmé.
+Les projets utilisés sont crédités dans [THIRD_PARTY.md](../THIRD_PARTY.md).
 
 ```sh
 npm install
