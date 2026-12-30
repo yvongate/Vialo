@@ -1,11 +1,13 @@
 /** L'interface autour de la scène : chargement, marche et rue qui ne s'ouvre pas. */
 import { Button } from "../../components/Button.ts";
+import { CrossingArrow } from "../../components/CrossingArrow.ts";
 import { icon } from "../../components/icons.ts";
 import { Plate } from "../../components/Plate.ts";
 import { Trace } from "../../components/Trace.ts";
 import "../../styles/base.css";
 import { el } from "../common/dom.ts";
 import type { Texts } from "../common/texts.ts";
+import { type Arrow, sideOf } from "./crossing.ts";
 import type { Failure } from "./load.ts";
 import type { StreetStatus } from "./street.ts";
 import "./visite.css";
@@ -15,11 +17,16 @@ export interface ScreenProps {
   /** `null` : pas de carte à retrouver (page rangée dans un seul fichier). */
   onMap: (() => void) | null;
   onRetry: () => void;
+  /** La flèche d'un carrefour est touchée. */
+  onCross: (arrow: Arrow) => void;
   /** Le plein écran est inutile dans l'application, et absent sur iPhone. */
   canFullscreen: boolean;
 }
 
-export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen }: ScreenProps) {
+export function Screen(
+  root: HTMLElement,
+  { texts, onMap, onRetry, onCross, canFullscreen }: ScreenProps,
+) {
   let street: string | null = null;
 
   const toMap = onMap && Button({ label: texts.backToMap, variant: "second", icon: "back", layout: "icon", onPress: onMap });
@@ -62,9 +69,11 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
   const backward = Button({ label: texts.backward, variant: "second", icon: "down", layout: "stacked" });
   const forward = Button({ label: texts.forward, variant: "primary", icon: "up", layout: "stacked" });
   const steps = el("div", { class: "visit-steps" }, backward, forward);
+  const crossing = el("div", { class: "visit-crossing" });
   const panel = el(
     "nav",
     { class: "visit-panel", "aria-label": texts.move },
+    crossing,
     el("div", { class: "visit-track" }, trace.element, slider),
     steps,
   );
@@ -76,6 +85,7 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
 
   let hasTurn = false;
   let shownPiece: StreetStatus = null;
+  let shownArrows = "";
   const pieceTexts = {
     loading: texts.loadingPiece,
     failed: texts.pieceFailed,
@@ -121,6 +131,31 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
       piece.hidden = status === null;
       piece.textContent = status === null ? "" : pieceTexts[status];
       turn.disabled = status === "turning";
+    },
+
+    /** Les flèches du bout où l'on est, posées au-dessus des commandes. `isBehind` : ces rues
+     * partent dans le dos, et la flèche du prochain pas reste en dessous. */
+    setCrossing(arrows: Arrow[], isBehind = false): void {
+      const key = arrows.map(({ neighbor, turn }) => `${neighbor.mission_id} ${turn}`).join();
+      if (key === shownArrows) return;
+      shownArrows = key;
+      crossing.classList.toggle("visit-crossing--behind", isBehind);
+      const buttons = arrows.map((arrow) => {
+        const { name } = arrow.neighbor;
+        const button = CrossingArrow({
+          name,
+          turn: arrow.turn,
+          label: texts.crossing(name, sideOf(arrow.turn)),
+          onPress: () => {
+            // La rue voisine arrive : un seul toucher suffit.
+            for (const other of buttons) other.disabled = true;
+            button.setAttribute("aria-busy", "true");
+            onCross(arrow);
+          },
+        });
+        return button;
+      });
+      crossing.replaceChildren(...buttons);
     },
 
     /** `progress` : de 0, au départ, à 1, à l'arrivée. `isBack` : la marche va de B à A, mais le

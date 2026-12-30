@@ -1,13 +1,32 @@
 /** Les adresses des deux pages : la carte (`/`) et la visite (`/visite/<mission_id>`).
- * La langue et le thème (`?lang=`, `?theme=`) suivent d'une page à l'autre.
+ * La langue et le thème (`?lang=`, `?theme=`) suivent d'une page à l'autre ; `?bout=` dit par quel
+ * bout on entre dans une rue voisine.
  */
+import type { End } from "./api.ts";
 
 export const visitUrl = (missionId: string, search: string) =>
   `/visite/${encodeURIComponent(missionId)}${search}`;
 
 /** La carte, avec la fiche de la rue ouverte. */
-export const mapUrl = (missionId: string | null, search: string) =>
-  `/${search}${missionId ? `#${missionId}` : ""}`;
+export function mapUrl(missionId: string | null, search: string): string {
+  const query = new URLSearchParams(search);
+  query.delete("bout"); // sinon, la rue visitée ensuite s'ouvrirait par ce bout
+  const kept = String(query);
+  return `/${kept && `?${kept}`}${missionId ? `#${missionId}` : ""}`;
+}
+
+/** La visite d'une rue voisine, ouverte au bout partagé (E07-REQ-02). */
+export function neighborUrl(missionId: string, end: End, search: string): string {
+  const query = new URLSearchParams(search);
+  query.set("bout", end);
+  return visitUrl(missionId, `?${query}`);
+}
+
+/** Le bout par lequel on entre ; `null` : la visite commence au point A. */
+export function entryOf(search: string): End | null {
+  const end = new URLSearchParams(search).get("bout");
+  return end === "A" || end === "B" ? end : null;
+}
 
 /** Vrai quand la visite a été ouverte depuis la carte : y revenir se fait par le retour. */
 export function cameFromMap(referrer: string, origin: string): boolean {

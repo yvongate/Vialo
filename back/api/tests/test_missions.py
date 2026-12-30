@@ -11,7 +11,7 @@ from samples import write_video
 
 from vialo_api import reception, states
 from vialo_api.app import STREETS_FILE, create_app
-from vialo_api.models import Mission
+from vialo_api.models import Mission, new_id
 
 STREET = {"type": "LineString", "coordinates": [[-3.95, 5.294], [-3.949, 5.294]]}
 
@@ -208,3 +208,100 @@ def test_pages_not_built_say_how_to_build_them(tmp_path, storage, streets):
         answer = client.get("/")
         assert answer.status_code == 503 and "npm run build" in answer.json()["message"]
         assert client.get("/api/missions").status_code == 200
+
+
+# E07 : les rues qui se touchent. CARREFOUR est le bout commun ; le reste part vers un point cardinal.
+CARREFOUR = [-3.949, 5.294]
+NEIGHBOURHOOD = {
+    "Ouest": [[-3.950, 5.294], CARREFOUR],
+    "Nord": [CARREFOUR, [-3.949, 5.295]],
+    "Sud": [[-3.949, 5.293], CARREFOUR],
+    "Est": [CARREFOUR, [-3.948, 5.294]],
+    "Loin": [[-3.947, 5.294], [-3.946, 5.294]],
+    # Passe par le carrefour sans y avoir de bout : ne le touche pas.
+    "Travers": [[-3.9495, 5.2945], CARREFOUR, [-3.9485, 5.2935]],
+}
+
+
+@pytest.fixture
+def junction(tmp_path, storage):
+    path = tmp_path / "carrefour.geojson"
+    collection = [
+        {
+            "type": "Feature",
+            "properties": {"name": name, "length_m": 111},
+            "geometry": {"type": "LineString", "coordinates": line},
+        }
+        for name, line in NEIGHBOURHOOD.items()
+    ]
+    path.write_text(json.dumps({"type": "FeatureCollection", "features": collection}), "utf-8")
+    with TestClient(create_app(storage, streets=path)) as client:
+        yield client, {m["name"]: m["id"] for m in client.get("/api/missions").json()}
+
+
+def film(tmp_path, storage, sessions, mission_id):
+    """La rue est filmée dans les deux sens, puis ses deux scènes sont publiées."""
+    reservation_id = states.reserve_mission(sessions, mission_id)
+    for direction in ("out", "back"):
+        reception.receive_capture(
+            sessions,
+            storage,
+            source=write_video(tmp_path / f"{direction}.mp4"),
+            mission_id=mission_id,
+            reservation_id=reservation_id,
+            direction=direction,
+            position=0,
+            segment_count=2,
+        )
+    for _ in range(2):
+        task = states.claim_next_task(sessions)
+        states.publish_scene(sessions, task.id, new_id())
+
+
+def neighbors(client, mission_id):
+    answer = client.get(f"/api/missions/{mission_id}/neighbors")
+    assert answer.status_code == 200
+    return [(n["name"], n["end"], n["neighbor_end"], n["turn_deg"]) for n in answer.json()]
+
+
+def test_only_done_streets_sharing_an_end_are_neighbours(junction, tmp_path, storage, sessions):
+    client, ids = junction
+    for name in ("Ouest", "Nord", "Loin", "Travers"):
+        film(tmp_path, storage, sessions, ids[name])
+    client.post(f"/api/missions/{ids['Sud']}/reservation")  # réservée : pas encore visitable
+
+    # En arrivant vers l'est, le nord est à gauche.
+    assert neighbors(client, ids["Ouest"]) == [("Nord", "B", "A", -90)]
+    assert neighbors(client, ids["Loin"]) == []
+    # En arrivant vers le sud, l'ouest est à droite.
+    assert neighbors(client, ids["Nord"]) == [("Ouest", "A", "B", 90)]
+    assert client.get(f"/api/missions/{ids['Nord']}/neighbors").json()[0] == {
+        "mission_id": ids["Ouest"],
+        "name": "Ouest",
+        "end": "A",
+        "neighbor_end": "B",
+        "turn_deg": 90,
+    }
+
+
+def test_each_street_of_a_junction_is_given_with_its_side(junction, tmp_path, storage, sessions):
+    client, ids = junction
+    for name in ("Nord", "Sud", "Est"):
+        film(tmp_path, storage, sessions, ids[name])
+
+    assert neighbors(client, ids["Ouest"]) == [
+        ("Nord", "B", "A", -90),
+        ("Sud", "B", "B", 90),
+        ("Est", "B", "A", 0),
+    ]
+
+
+@pytest.mark.parametrize("mission_id", ["11111111-1111-1111-1111-111111111111", "x"])
+def test_neighbours_of_an_unknown_mission_are_not_found(client, mission_id):
+    answer = client.get(f"/api/missions/{mission_id}/neighbors")
+    assert answer.status_code == 404 and answer.json()["code"] == "not_found"
+
+
+def test_a_trial_mission_has_no_neighbour(client, storage, sessions, tmp_path):
+    trial, _ = reception.deposit_videos(sessions, storage, [write_video(tmp_path / "a.mp4")])
+    assert neighbors(client, trial) == []

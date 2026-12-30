@@ -34,6 +34,10 @@ les deux sens, sans revenir à la carte, et n'en garde que deux en mémoire. Si 
 « Demi-tour » repart dans l'autre sens au même endroit de la rue, d'après la part de trajet parcourue ; A reste
 à gauche du trait.
 
+Au bout d'une rue, une flèche par rue faite qui la touche porte sa plaque, rangée du côté où elle part d'après
+les tracés de la carte. La toucher ouvre la rue voisine à ce carrefour (`?bout=A` ou `B`), sans repasser par la
+carte. Les flèches de la rue dans le dos apparaissent quand on revient au départ.
+
 En développement, les scènes sont lues dans `data/scenes/<nom>/` (le contenu de
 `vialo-resultat.zip`, décompressé). Elles ne sont pas floutées : elles restent sur ce PC et
 n'entrent jamais dans le site construit.
@@ -47,4 +51,5 @@ ce type de fichier, lancer `npm run dev -- --host` et ouvrir l'adresse « Networ
 - `src/route.ts` : trajet lissé, horizon remis droit.
 - `src/main.ts` : affichage de la scène, qualité allégée en mouvement sur un appareil lent.
 - `src/visite/` : ce qui est lu dans l'API (`load.ts`), la marche et le doigt (`walk.ts`), l'enchaînement
-  des morceaux (`chain.ts`), le demi-tour (`street.ts`), l'interface (`screen.ts`).
+  des morceaux (`chain.ts`), le demi-tour (`street.ts`), les flèches du carrefour (`crossing.ts`),
+  l'interface (`screen.ts`).

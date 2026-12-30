@@ -1,5 +1,5 @@
 /** Ce que la visite lit : la mission, puis `manifest.json` et le fichier de scène. */
-import { type Mission, scenesOf, type Way } from "../common/api.ts";
+import { type Mission, type Neighbor, scenesOf, type Way } from "../common/api.ts";
 import type { PathPoint } from "../route.ts";
 
 /** manifest.json, écrit par le worker (back/worker/src/vialo_worker/contracts.py). */
@@ -57,6 +57,13 @@ export async function readStreet(
   const mission: Mission = await response.json().catch(unreachable);
   const folders = (way: Way) => scenesOf(mission, way).map((scene) => `/api/scenes/${scene}`);
   return { name: mission.name, folders: { out: folders("out"), back: folders("back") } };
+}
+
+export async function readNeighbors(missionId: string, fetcher: Fetch): Promise<Neighbor[]> {
+  const url = `/api/missions/${encodeURIComponent(missionId)}/neighbors`;
+  const init: RequestInit = { cache: "no-store", signal: AbortSignal.timeout(WAIT_MS) };
+  const response = await ask(fetcher, url, init);
+  return response.json().catch(unreachable);
 }
 
 export async function readManifest(folder: string, fetcher: Fetch): Promise<Manifest> {

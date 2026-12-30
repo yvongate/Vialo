@@ -19,6 +19,20 @@ export interface Mission {
   captures: Capture[];
 }
 
+/** Un bout de rue : A, le départ de l'aller, ou B. */
+export type End = "A" | "B";
+
+/** Une rue faite qui touche un bout de la rue demandée (E07-REQ-03). */
+export interface Neighbor {
+  mission_id: string;
+  name: string;
+  /** Le bout partagé de la rue demandée, puis le même point vu de la voisine. */
+  end: End;
+  neighbor_end: End;
+  /** Où elle part pour qui arrive à ce bout : 0 tout droit, positif à droite. */
+  turn_deg: number;
+}
+
 /** `out` : l'aller, de A à B ; `back` : le retour, de B à A. */
 export type Way = Capture["direction"];
 

@@ -42,6 +42,14 @@ class MissionOut(BaseModel):
     captures: list[CaptureOut]
 
 
+class NeighborOut(BaseModel):
+    mission_id: str
+    name: str
+    end: Literal["A", "B"]
+    neighbor_end: Literal["A", "B"]
+    turn_deg: float
+
+
 class ReservationOut(BaseModel):
     mission_id: str
     state: Literal["reserved", "computing", "done", "rejected"]

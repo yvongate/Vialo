@@ -1,4 +1,5 @@
 /** Tous les textes des pages, en français et en anglais. Les noms de rues ne sont pas traduits. */
+import type { Side } from "../visite/crossing.ts";
 import type { Lang } from "./preferences.ts";
 
 const KINDS: Record<string, string> = { Rue: "la rue", Avenue: "l’avenue", Boulevard: "le boulevard" };
@@ -10,6 +11,9 @@ function theStreet(name: string): string {
 }
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const SIDES_FR = { ahead: "tout droit", right: "à droite", left: "à gauche", behind: "derrière vous" };
+const SIDES_EN = { ahead: "straight ahead", right: "on the right", left: "on the left", behind: "behind you" };
 
 const fr = {
   pageTitle: "Vialo : la carte du quartier",
@@ -82,6 +86,7 @@ const fr = {
   turnFailed: "L’autre sens ne se charge pas. Réessayez.",
   backward: "Reculer",
   streetEnd: "Bout de rue",
+  crossing: (name: string, side: Side) => `${name}, ${SIDES_FR[side]}`,
   loadingPiece: "Chargement de la suite…",
   pieceFailed: "La suite de la rue ne se charge pas. Réessayez.",
   failureTitle: "Cette rue ne s’ouvre pas",
@@ -175,6 +180,7 @@ const en: Texts = {
   turnFailed: "The other way does not load. Try again.",
   backward: "Back",
   streetEnd: "End of street",
+  crossing: (name, side) => `${name}, ${SIDES_EN[side]}`,
   loadingPiece: "Loading what comes next…",
   pieceFailed: "The rest of the street does not load. Try again.",
   failureTitle: "This street does not open",

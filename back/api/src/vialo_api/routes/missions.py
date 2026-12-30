@@ -1,3 +1,4 @@
+import json
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Response
@@ -6,6 +7,7 @@ from sqlalchemy import literal_column, select
 from .. import schemas, states
 from ..errors import ApiError, not_found
 from ..models import Mission
+from ..streets import shared_ends
 from .deps import SessionsDep, known_id
 
 router = APIRouter(prefix="/api/missions")
@@ -37,6 +39,34 @@ def get_mission(mission_id: str, sessions: SessionsDep) -> schemas.MissionOut:
         if mission is None:
             raise not_found()
         return schemas.mission_out(session, mission)
+
+
+@router.get("/{mission_id}/neighbors")
+def list_neighbors(mission_id: str, sessions: SessionsDep) -> list[schemas.NeighborOut]:
+    """Les rues faites qui touchent un bout de celle-ci (E07-REQ-03)."""
+    with sessions.begin() as session:
+        mission = session.get(Mission, known_id(mission_id))
+        if mission is None:
+            raise not_found()
+        line = json.loads(mission.line_geojson)["coordinates"]
+        done = session.scalars(
+            select(Mission)
+            .where(Mission.state == "done", Mission.length_m > 0, Mission.id != mission.id)
+            .order_by(literal_column("mission.rowid"))
+        )
+        return [
+            schemas.NeighborOut(
+                mission_id=other.id,
+                name=other.name,
+                end=end,
+                neighbor_end=other_end,
+                turn_deg=turn,
+            )
+            for other in done
+            for end, other_end, turn in shared_ends(
+                line, json.loads(other.line_geojson)["coordinates"]
+            )
+        ]
 
 
 @router.post("/{mission_id}/reservation", status_code=201)

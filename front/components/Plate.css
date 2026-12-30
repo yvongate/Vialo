@@ -9,3 +9,4 @@
   font: var(--weight-display) var(--text-lg) / var(--leading-tight) var(--font-display);
   overflow-wrap: anywhere;
 }
+.plate--small { padding: var(--space-2) var(--space-3); font-size: var(--text-sm); text-align: center; }

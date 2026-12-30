@@ -1,0 +1,25 @@
+.crossing-arrow {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease), filter var(--duration-fast) var(--ease);
+}
+.crossing-arrow svg { width: calc(var(--touch-min) * 2); max-width: 100%; }
+.crossing-arrow path {
+  fill: var(--plate-text);
+  stroke: var(--plate);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+.crossing-arrow:hover:enabled { filter: brightness(0.9); }
+.crossing-arrow:active:enabled { transform: scale(0.96); }
+.crossing-arrow:disabled { cursor: default; opacity: 0.55; }
+.crossing-arrow[aria-busy="true"] { cursor: progress; opacity: 1; }

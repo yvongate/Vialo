@@ -1,12 +1,21 @@
 import { SparkRenderer as SplatRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { MathUtils, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { FloorArrow, LOWER_VIEW } from "./arrow";
-import type { Way } from "./common/api.ts";
-import { cameFromMap, mapUrl, sourceOf } from "./common/pages.ts";
+import type { Neighbor, Way } from "./common/api.ts";
+import { cameFromMap, entryOf, mapUrl, neighborUrl, sourceOf } from "./common/pages.ts";
 import { applyPreferences } from "./common/preferences.ts";
 import { TEXTS } from "./common/texts.ts";
 import { Route } from "./route";
-import { checked, failureOf, LoadError, readManifest, readScene, readStreet } from "./visite/load.ts";
+import { arrowsAt } from "./visite/crossing.ts";
+import {
+  checked,
+  failureOf,
+  LoadError,
+  readManifest,
+  readNeighbors,
+  readScene,
+  readStreet,
+} from "./visite/load.ts";
 import { Screen } from "./visite/screen.ts";
 import { Street } from "./visite/street.ts";
 import { dragView, holdButton, STEP } from "./visite/walk.ts";
@@ -34,16 +43,33 @@ canvas.setAttribute("aria-label", texts.scene3d);
 
 const source = sourceOf(location.pathname, location.search);
 const missionId = source.kind === "mission" ? source.id : null;
+/** Le bout par lequel une flèche nous a fait entrer. */
+const entry = entryOf(location.search);
 
 function toMap(): void {
   if (cameFromMap(document.referrer, location.origin) && history.length > 1) history.back();
-  else location.assign(mapUrl(missionId, location.search));
+  // Venu d'une rue voisine : la carte prend la place de la visite, pour que le retour n'y ramène pas.
+  else location[entry ? "replace" : "assign"](mapUrl(missionId, location.search));
+}
+
+// Les rues faites qui touchent celle-ci. Sans réponse, pas de flèche : redemandé au bout suivant.
+let neighbors: Neighbor[] | null = null;
+let isAsking = false;
+function askNeighbors(): void {
+  if (!missionId || neighbors || isAsking) return;
+  isAsking = true;
+  readNeighbors(missionId, fetch.bind(window))
+    .then((found) => (neighbors = found), console.warn)
+    .finally(() => (isAsking = false));
 }
 
 const screen = Screen(document.getElementById("ui")!, {
   texts,
   onMap: embedded("packed-manifest") ? null : toMap,
   onRetry: () => location.reload(),
+  // La rue voisine prend la place de celle-ci : le retour ferme toujours la visite.
+  onCross: ({ neighbor }) =>
+    location.replace(neighborUrl(neighbor.mission_id, neighbor.neighbor_end, location.search)),
   canFullscreen: document.fullscreenEnabled && !("ReactNativeWebView" in window),
 });
 
@@ -95,13 +121,19 @@ async function start(): Promise<void> {
     return splats;
   }
 
+  // Entrer par B, c'est marcher vers A : le retour.
+  const way: Way = entry === "B" && folders.back.length ? "back" : "out";
   const street = new Street(
     { out: routes.out.map((route) => route.length), back: routes.back.map((route) => route.length) },
-    await loadPiece("out", 0, screen.setLoading),
+    await loadPiece(way, 0, screen.setLoading),
     loadPiece,
     (old) => old.dispose(),
+    way,
   );
+  if (entry === "B" && way === "out") street.seek(1); // pas de retour : l'aller, depuis sa fin
   const { walker } = street;
+  askNeighbors();
+  let wasAtJunction = false;
   let onStage = street.chain.scene;
   scene.add(onStage);
   const arrow = new FloorArrow();
@@ -180,8 +212,13 @@ async function start(): Promise<void> {
     const seconds = Math.min(elapsed, 0.1);
     before = now;
     const moving = walker.advance(seconds);
-    screen.setPiece(street.follow());
-    const { chain } = street;
+    const status = street.follow();
+    screen.setPiece(status);
+    const { chain, junction } = street;
+    if (junction && !wasAtJunction) askNeighbors();
+    wasAtJunction = junction !== null;
+    const isComing = status === "loading"; // la scène de ce bout n'est pas encore à l'écran
+    screen.setCrossing(arrowsAt(neighbors ?? [], isComing ? null : junction), junction?.isBehind);
     if (chain.scene !== onStage) {
       scene.remove(onStage);
       onStage = chain.scene;

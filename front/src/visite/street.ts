@@ -2,9 +2,13 @@
  * demi-tour vers le même endroit de l'autre sens. */
 import type { Way } from "../common/api.ts";
 import { Chain, type PieceStatus } from "./chain.ts";
+import type { Junction } from "./crossing.ts";
 import { Walker } from "./walk.ts";
 
 export type StreetStatus = PieceStatus | "turning" | "turnFailed";
+
+/** En mètres : assez près d'un bout pour y être. */
+const AT_END_M = 0.05;
 
 const total = (lengths: number[]) => lengths.reduce((sum, length) => sum + length, 0);
 
@@ -26,24 +30,39 @@ export class Street<Scene> {
   private turningAt: number | null = null;
   /** La place où un demi-tour a échoué : le dire tant que l'on n'en bouge pas. */
   private failedAt: number | null = null;
+  /** Vrai une fois parti du départ : on n'arrive à ce bout qu'en y revenant. */
+  private hasLeftStart = false;
 
   /** `lengths` : la longueur de chaque morceau, dans l'ordre de la marche ; `back` est vide si le
-   * retour n'existe pas. `first` : la scène du premier morceau de l'aller. */
+   * retour n'existe pas. `first` : la scène du premier morceau du sens `way`. */
   constructor(
     lengths: Record<Way, number[]>,
     first: Scene,
     load: (way: Way, index: number) => Promise<Scene>,
     drop: (scene: Scene) => void,
+    way: Way = "out",
   ) {
     this.lengths = lengths;
     this.load = load;
     this.drop = drop;
-    this.chain = this.chainOf("out", first, 0);
+    this.way = way;
+    this.chain = this.chainOf(way, first, 0);
     this.walker = new Walker(this.chain.length);
   }
 
   get canTurn(): boolean {
     return this.lengths.back.length > 0;
+  }
+
+  /** Le bout de rue où l'on est arrivé : devant soi à la fin de la marche, dans son dos après être
+   * revenu au départ. */
+  get junction(): Junction | null {
+    const { current, length } = this.walker;
+    const isAhead = current >= length - AT_END_M;
+    if (this.turningAt !== null || (!isAhead && !(this.hasLeftStart && current <= AT_END_M))) {
+      return null;
+    }
+    return { end: isAhead === (this.way === "out") ? "B" : "A", isBehind: !isAhead };
   }
 
   /** Aller à un endroit de la rue, de 0 au point A à 1 au point B. */
@@ -63,6 +82,7 @@ export class Street<Scene> {
     }
     if (this.failedAt !== null && walker.target !== this.failedAt) this.failedAt = null;
     const status = this.chain.follow(walker);
+    if (walker.current > AT_END_M) this.hasLeftStart = true;
     return this.failedAt === null ? status : "turnFailed";
   }
 
@@ -87,6 +107,7 @@ export class Street<Scene> {
       walker.length = this.chain.length;
       walker.current = walker.target = position;
       walker.yaw = walker.pitch = 0;
+      this.hasLeftStart = false;
     } catch (error) {
       console.warn(error);
       walker.current = walker.target = this.failedAt = here;
