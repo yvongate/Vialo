@@ -13,7 +13,8 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Visite de la scène, sur PC et téléphone ([`front`](front/README.md)) | fonctionne |
 | Produit, serveur et contrat d'API ([`docs`](docs/)) | conçu |
 | Écrans de l'application ([`DESIGN.md`](DESIGN.md)) | dessinés |
-| Serveur, carte et application Android | à construire |
+| Serveur : dépôt d'une vidéo et file de calcul ([`back/api`](back/api), [`back/launcher`](back/launcher)) | fonctionne sans GPU, avec une scène toute prête |
+| Carte et application Android | à construire |
 
 ## De la vidéo à la rue
 
@@ -86,6 +87,20 @@ npm run dev
 
 La page affiche une scène que vous avez construite : le dépôt n'en contient pas encore. Une scène de démonstration
 viendra plus tard. Pour construire la vôtre, suivez le [guide de la reconstruction](back/worker/README.md).
+
+### Le serveur, sans GPU
+
+En mode `fake`, une scène déjà construite tient lieu de calcul : le reste du parcours est le vrai. Copiez
+[`.env.example`](.env.example) en `.env`, indiquez dans `VIALO_FAKE_SCENE` le dossier d'une scène, puis, depuis
+la racine :
+
+```sh
+uv run --project back/api vialo-api deposit ma-video.mp4        # MP4 ou MOV, 60 secondes au plus
+uv run --project back/launcher vialo-launcher run --until-idle  # sans l'option : tourne sans fin
+uv run --project back/api vialo-api serve                       # http://127.0.0.1:8000, cette machine seule
+```
+
+Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoyer la vidéo.
 
 ## Licence et crédits
 

@@ -1,0 +1,37 @@
+[project]
+name = "vialo-launcher"
+version = "0.1.0"
+description = "Lanceur de Vialo : prend les tâches dans la file et fait tourner la reconstruction."
+requires-python = ">=3.12"
+dependencies = [
+    "vialo-api",
+]
+
+[project.scripts]
+vialo-launcher = "vialo_launcher.cli:main"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28",
+    "pillow==13.0.0",
+    "pytest>=9.2",
+    "ruff>=0.17",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.uv.sources]
+vialo-api = { path = "../api", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vialo_launcher"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Fabrique de vidéos d'essai partagée avec l'API.
+pythonpath = ["../api/tests"]

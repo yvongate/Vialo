@@ -11,7 +11,18 @@ ils sont téléchargés à l'installation.
 | [Spark](https://github.com/sparkjsdev/spark) | affiche la scène dans le navigateur | [MIT](https://github.com/sparkjsdev/spark/blob/main/LICENSE), © 2025 World Labs Technologies, Inc. |
 | [three.js](https://github.com/mrdoob/three.js) | 3D dans le navigateur | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE), © 2010-2026 three.js authors |
 
-Les autres bibliothèques sont listées dans `back/worker/pyproject.toml` et `front/package.json`.
+## Serveur
+
+| Projet | Rôle dans Vialo | Licence |
+|---|---|---|
+| [FastAPI](https://github.com/fastapi/fastapi) | l'API | MIT |
+| [Uvicorn](https://github.com/Kludex/uvicorn) | fait tourner l'API | BSD 3-Clause |
+| [Pydantic](https://github.com/pydantic/pydantic) | vérifie les fichiers et les réponses | MIT |
+| [SQLAlchemy](https://github.com/sqlalchemy/sqlalchemy) et [Alembic](https://github.com/sqlalchemy/alembic) | base SQLite et ses migrations | MIT |
+| [Pillow](https://github.com/python-pillow/Pillow) | découpe la photo d'une rue | MIT-CMU |
+
+Les autres bibliothèques, dont les outils de test, sont listées dans les fichiers `pyproject.toml` de
+`back/` et dans `front/package.json`.
 
 ## Restriction sur le modèle de distances
 

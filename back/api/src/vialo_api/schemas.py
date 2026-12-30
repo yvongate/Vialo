@@ -1,0 +1,77 @@
+"""Réponses de l'API, comme dans `docs/contract.yaml`, et leur lecture dans la base."""
+
+import json
+from typing import Literal
+
+from pydantic import BaseModel
+from sqlalchemy import literal_column, select
+from sqlalchemy.orm import Session
+
+from . import states
+from .formats import STAGES
+from .models import Capture, Mission, Task
+
+
+class Error(BaseModel):
+    code: str
+    message: str
+
+
+class CaptureOut(BaseModel):
+    id: str
+    direction: Literal["out", "back"]
+    position: int
+    task_state: Literal["queued", "running", "succeeded", "rejected", "failed"] | None
+    task_stage: Literal["frames", "deblur", "poses", "depth", "splats", "export"] | None = None
+    scene_id: str | None
+
+
+class MissionOut(BaseModel):
+    id: str
+    name: str
+    line: dict
+    length_m: float
+    state: Literal["free", "reserved", "computing", "done"]
+    author: str | None = None  # comptes (E06)
+    last_rejection: Error | None = None
+    captures: list[CaptureOut]
+
+
+def capture_out(session: Session, capture: Capture) -> CaptureOut:
+    task = states.latest_task(session, capture.id)
+    stage = task.stage if task else None
+    return CaptureOut(
+        id=capture.id,
+        direction=capture.direction,
+        position=capture.position,
+        task_state=task.state if task else None,
+        task_stage=stage if stage in STAGES else None,
+        scene_id=capture.active_scene_id,
+    )
+
+
+def _last_rejection(session: Session, mission_id: str) -> Error | None:
+    task = session.scalars(
+        select(Task)
+        .join(Capture, Capture.id == Task.capture_id)
+        .where(Capture.mission_id == mission_id, Task.state == "rejected")
+        .order_by(Task.finished_at.desc(), literal_column("task.rowid").desc())
+        .limit(1)
+    ).first()
+    return None if task is None else Error(code=task.code, message=task.message)
+
+
+def mission_out(session: Session, mission: Mission) -> MissionOut:
+    """Les morceaux sont ceux de l'essai en cours ou abouti. Une mission libre n'en a pas."""
+    captures = []
+    if mission.reservation_id:
+        captures = states.reservation_captures(session, mission.reservation_id)
+    return MissionOut(
+        id=mission.id,
+        name=mission.name,
+        line=json.loads(mission.line_geojson),
+        length_m=mission.length_m,
+        state=mission.state,
+        last_rejection=_last_rejection(session, mission.id) if mission.state == "free" else None,
+        captures=[capture_out(session, capture) for capture in captures],
+    )
