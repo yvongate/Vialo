@@ -19,6 +19,19 @@ export interface Recording {
   latitude?: number;
   longitude?: number;
   headingDeg?: number;
+  /** Présent dès que la vidéo est remise à l'envoi : elle ne se refilme plus. */
+  upload?: Upload;
+}
+
+export interface Upload {
+  /** Nombre de morceaux de la mission, annoncé au serveur. */
+  segmentCount: number;
+  /** Adresse tus de l'envoi ; `null` tant qu'il n'est pas créé. */
+  url: string | null;
+  /** Octets arrivés au dernier arrêt, pour l'écran. */
+  sentBytes: number;
+  /** Le serveur a la vidéo entière : elle est effacée du téléphone. */
+  isReceived?: boolean;
 }
 
 /** Une mission réservée par ce téléphone, gardée avec ce qu'il faut pour filmer sans serveur. */
@@ -31,6 +44,23 @@ export interface HeldMission {
   lengthM: number;
   line: Line;
   recordings: Recording[];
+  /** Le serveur ne reconnaît plus la réservation : les vidéos restent dans le téléphone. */
+  isLost?: boolean;
+}
+
+export type EssayState = "computing" | "done" | "rejected" | "interrupted";
+
+/** Une rue dont le serveur a les vidéos : ce que « Mes missions » en montre (E02-REQ-16). */
+export interface SentMission {
+  missionId: string;
+  reservationId: string;
+  name: string;
+  lengthM: number;
+  line: Line;
+  state: EssayState;
+  /** Code du refus. */
+  rejection: string | null;
+  sizeBytes: number;
 }
 
 export interface State {
@@ -38,4 +68,5 @@ export interface State {
   /** `http://hôte:port`, ou `null` tant que la personne ne l'a pas saisie. */
   server: string | null;
   held: HeldMission[];
+  sent: SentMission[];
 }

@@ -72,3 +72,30 @@ export function fitLine(line: Line, width: number, height: number, padding: numb
     height / 2 + (y - minY - spanY / 2) * unit,
   ]);
 }
+
+/** Coupe un trait à une part de sa longueur ; `gap` laisse une brèche avant la suite. */
+export function splitLine(points: Point[], fraction: number, gap = 0): [Point[], Point[]] {
+  const lengths = points.slice(1).map((p, i) => Math.hypot(p[0] - points[i][0], p[1] - points[i][1]));
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  const at = (distance: number): [Point, number] => {
+    let done = 0;
+    for (let i = 0; i < lengths.length; i++) {
+      if (done + lengths[i] >= distance && lengths[i] > 0) {
+        const share = (distance - done) / lengths[i];
+        const [a, b] = [points[i], points[i + 1]];
+        return [[a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share], i];
+      }
+      done += lengths[i];
+    }
+    return [points[points.length - 1], lengths.length - 1];
+  };
+  const reached = total * Math.min(1, Math.max(0, fraction));
+  if (points.length < 2 || reached <= 0) return [[], points];
+  if (reached >= total) return [points, []];
+  const [end, last] = at(reached);
+  const [start, first] = at(Math.min(total, reached + gap));
+  return [
+    [...points.slice(0, last + 1), end],
+    [start, ...points.slice(first + 1)],
+  ];
+}

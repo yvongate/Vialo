@@ -1,7 +1,12 @@
 /** Tous les textes de l'application, en français et en anglais. Les noms de rues ne sont pas
  * traduits. La carte a les siens dans `front/src/common/texts.ts`. */
 
+import type { TrackState } from "../logic/tracking.ts";
+
 export type Lang = "fr" | "en";
+
+/** Un texte par état d'une rue filmée ; les nombres sont des mégaoctets. */
+type PerState = Record<TrackState, (sent: number, total: number) => string>;
 
 /** Une autre langue que l'anglais donne le français (E08-REQ-08). */
 export const chooseLang = (locale: string): Lang =>
@@ -50,14 +55,85 @@ const fr = {
   mapAddress: "Adresse",
 
   missionsTitle: "Mes missions",
-  online: "Serveur trouvé",
+  online: "Serveur trouvé, envoi automatique",
   offline: "Hors connexion : vous pouvez filmer",
   checking: "Recherche du serveur…",
   toWalk: (metres: number, walk: number) => `${metres} m, environ ${minutes(walk)} de marche`,
   filmOut: "Filmer l’aller",
   refilmOut: "Refilmer l’aller",
-  filmed: (duration: string, mo: number) => `Aller filmé, ${duration}, ${mo} Mo`,
-  waiting: "La vidéo est gardée dans le téléphone.",
+  row: {
+    waiting: () => "En attente du Wi-Fi",
+    sending: (sent, total) => `Envoi, ${sent} Mo sur ${total}`,
+    paused: (sent) => `Envoi coupé à ${sent} Mo`,
+    computing: () => "La scène se construit",
+    done: () => "Sur la carte",
+    rejected: () => "Vidéo refusée, à refilmer",
+    interrupted: () => "Calcul interrompu, votre vidéo est gardée sur le serveur",
+    lost: () => "Réservation perdue, vidéo gardée dans le téléphone",
+  } as PerState,
+  trackTitle: {
+    waiting: () => "La vidéo attend le Wi-Fi",
+    sending: () => "La vidéo part vers le serveur",
+    paused: (sent) => `Envoi en pause à ${sent} Mo`,
+    computing: () => "La scène se construit",
+    done: () => "La rue est sur la carte",
+    rejected: () => "Vidéo refusée, rue à refilmer",
+    interrupted: () => "Calcul interrompu",
+    lost: () => "La réservation n’est plus reconnue",
+  } as PerState,
+  trackBody: {
+    waiting: () =>
+      "Elle partira toute seule quand le téléphone retrouvera le serveur. Ne désinstallez pas l’application d’ici là.",
+    sending: () => "Vous pouvez vous servir du téléphone, l’envoi continue.",
+    paused: () =>
+      "La connexion a coupé. Rien n’est perdu : l’envoi reprendra ici même, sans repartir de zéro.",
+    computing: (_, total) =>
+      `Le serveur a tout reçu et le téléphone a libéré ${total} Mo. Comptez plusieurs heures, la rue passera au vert sur la carte.`,
+    done: () => "Elle est passée au vert. Touchez-la sur la carte pour la visiter.",
+    rejected: () => "La rue est redevenue libre pour tout le monde.",
+    interrupted: () =>
+      "Votre vidéo est gardée sur le serveur. Vous n’avez rien à refilmer : le calcul reprendra quand il sera relancé sur l’ordinateur.",
+    lost: () =>
+      "Le serveur ne reconnaît plus votre réservation de cette rue. La vidéo reste dans le téléphone tant que vous n’abandonnez pas la rue.",
+  } as PerState,
+  refusals: {
+    no_motion: "La caméra a pivoté presque sans avancer.",
+    not_enough_frames: "La vidéo est trop courte.",
+    video_too_long: "La vidéo est trop longue.",
+    unreadable_video: "Le fichier vidéo est abîmé.",
+    no_video: "Le fichier reçu ne contient pas d’image.",
+    unsupported_format: "Ce format de vidéo n’est pas pris en charge.",
+    inconsistent_geometry: "Les images ne se raccordent pas entre elles.",
+    low_quality: "Le résultat était trop flou pour être visité.",
+  } as Record<string, string>,
+  unknownRefusal: "Le serveur n’a pas pu en faire une scène.",
+  tipsTitle: "Pour que ça marche",
+  tips: [
+    "Marchez d’un bout à l’autre, d’un pas normal.",
+    "Gardez le téléphone droit, à hauteur des yeux.",
+    "Tournez sur vous-même seulement quand Vialo le demande.",
+  ],
+  sizeUnit: "Mo",
+  outOf: (total: number) => `sur ${total}`,
+  offlineShort: "Hors connexion",
+  cutShort: "Connexion coupée",
+  steps: {
+    reserved: "Réservée",
+    filmed: "Filmée",
+    sending: "Envoi au serveur",
+    sent: "Envoyée au serveur",
+    building: "Construction de la scène",
+    built: "Scène construite",
+    stopped: "Construction interrompue",
+  },
+  stepStates: { done: "fait", current: "en cours", todo: "à venir", paused: "en pause" },
+  searchServer: "Chercher le serveur",
+  retryNow: "Réessayer maintenant",
+  seeMap: "Voir la carte",
+  reserveAgain: "Réserver à nouveau",
+  reserveTaken: "Une autre personne a réservé cette rue entre-temps.",
+  reserveFailed: "La rue n’a pas pu être réservée. Vérifiez que le serveur répond.",
+  backToMissions: "Revenir à Mes missions",
   abandon: "Abandonner la rue",
   abandonOffline: "Pour abandonner une rue, revenez d’abord sur le Wi-Fi du serveur.",
   abandonFailed: (name: string) =>
@@ -91,7 +167,7 @@ const fr = {
   restart: "Recommencer",
   savedTitle: (name: string) => `${name}, aller filmé`,
   savedBody: (duration: string, mo: number) =>
-    `La vidéo est dans le téléphone : ${duration}, ${mo} Mo. Ne désinstallez pas l’application avant son arrivée sur le serveur.`,
+    `La vidéo est dans le téléphone : ${duration}, ${mo} Mo. Elle partira seule quand le serveur répondra. Ne désinstallez pas l’application d’ici là.`,
   savedReason: {
     stopped: null,
     limit: "L’enregistrement s’est arrêté à la limite de 1 minute.",
@@ -140,14 +216,84 @@ const en: Texts = {
   mapAddress: "Address",
 
   missionsTitle: "My missions",
-  online: "Server found",
+  online: "Server found, sending is automatic",
   offline: "Offline: you can still film",
   checking: "Looking for the server…",
   toWalk: (metres, walk) => `${metres} m, about ${minutes(walk)} on foot`,
   filmOut: "Film the way there",
   refilmOut: "Film the way there again",
-  filmed: (duration, mo) => `Way there filmed, ${duration}, ${mo} MB`,
-  waiting: "The video is kept on the phone.",
+  row: {
+    waiting: () => "Waiting for the Wi-Fi",
+    sending: (sent, total) => `Sending, ${sent} of ${total} MB`,
+    paused: (sent) => `Sending stopped at ${sent} MB`,
+    computing: () => "The scene is being built",
+    done: () => "On the map",
+    rejected: () => "Video refused, film again",
+    interrupted: () => "Computation interrupted, your video is kept on the server",
+    lost: () => "Reservation lost, video kept on the phone",
+  },
+  trackTitle: {
+    waiting: () => "The video is waiting for the Wi-Fi",
+    sending: () => "The video is going to the server",
+    paused: (sent) => `Sending paused at ${sent} MB`,
+    computing: () => "The scene is being built",
+    done: () => "The street is on the map",
+    rejected: () => "Video refused, film the street again",
+    interrupted: () => "Computation interrupted",
+    lost: () => "The reservation is no longer recognised",
+  },
+  trackBody: {
+    waiting: () =>
+      "It will leave on its own when the phone finds the server again. Do not uninstall the app until then.",
+    sending: () => "You can use your phone, sending goes on.",
+    paused: () => "The connection dropped. Nothing is lost: sending will resume here, not from zero.",
+    computing: (_, total) =>
+      `The server has everything and the phone has freed ${total} MB. Allow several hours, the street will turn green on the map.`,
+    done: () => "It has turned green. Tap it on the map to visit it.",
+    rejected: () => "The street is free for everyone again.",
+    interrupted: () =>
+      "Your video is kept on the server. There is nothing to film again: the computation will resume when it is restarted on the computer.",
+    lost: () =>
+      "The server no longer recognises your reservation of this street. The video stays on the phone until you give up the street.",
+  },
+  refusals: {
+    no_motion: "The camera turned almost without moving forward.",
+    not_enough_frames: "The video is too short.",
+    video_too_long: "The video is too long.",
+    unreadable_video: "The video file is damaged.",
+    no_video: "The file received has no picture.",
+    unsupported_format: "This video format is not supported.",
+    inconsistent_geometry: "The pictures do not fit together.",
+    low_quality: "The result was too blurry to be visited.",
+  },
+  unknownRefusal: "The server could not make a scene of it.",
+  tipsTitle: "To make it work",
+  tips: [
+    "Walk from one end to the other, at a normal pace.",
+    "Keep the phone upright, at eye level.",
+    "Turn around only when Vialo asks you to.",
+  ],
+  sizeUnit: "MB",
+  outOf: (total) => `of ${total}`,
+  offlineShort: "Offline",
+  cutShort: "Connection lost",
+  steps: {
+    reserved: "Reserved",
+    filmed: "Filmed",
+    sending: "Sending to the server",
+    sent: "Sent to the server",
+    building: "Building the scene",
+    built: "Scene built",
+    stopped: "Building interrupted",
+  },
+  stepStates: { done: "done", current: "in progress", todo: "to come", paused: "paused" },
+  searchServer: "Look for the server",
+  retryNow: "Try again now",
+  seeMap: "See the map",
+  reserveAgain: "Reserve again",
+  reserveTaken: "Someone else has reserved this street in the meantime.",
+  reserveFailed: "The street could not be reserved. Check that the server answers.",
+  backToMissions: "Back to My missions",
   abandon: "Give up the street",
   abandonOffline: "To give up a street, first come back to the server’s Wi-Fi.",
   abandonFailed: (name) => `The server has not freed ${name}. The street is still yours, and so is the video.`,
@@ -179,7 +325,7 @@ const en: Texts = {
   restart: "Start again",
   savedTitle: (name) => `${name}, way there filmed`,
   savedBody: (duration, mo) =>
-    `The video is on the phone: ${duration}, ${mo} MB. Do not uninstall the app before it reaches the server.`,
+    `The video is on the phone: ${duration}, ${mo} MB. It will leave on its own when the server answers. Do not uninstall the app until then.`,
   savedReason: {
     stopped: null,
     limit: "Recording stopped at the 1 minute limit.",

@@ -2,7 +2,10 @@
 
 export type Tab = "map" | "missions" | "account";
 
-export type Over = { name: "address" } | { name: "camera"; missionId: string };
+export type Over =
+  | { name: "address" }
+  | { name: "camera"; missionId: string }
+  | { name: "tracking"; missionId: string };
 
 export interface Route {
   tab: Tab;

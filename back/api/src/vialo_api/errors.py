@@ -21,8 +21,10 @@ def not_found() -> ApiError:
     return ApiError(404, "not_found", "Introuvable.")
 
 
-def _answer(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse({"code": code, "message": message}, status_code=status)
+def _answer(
+    status: int, code: str, message: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    return JSONResponse({"code": code, "message": message}, status_code=status, headers=headers)
 
 
 def add_error_handlers(app: FastAPI) -> None:
@@ -33,9 +35,10 @@ def add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     def http_error(_request: Request, error: HTTPException):
         status = error.status_code
-        return _answer(
-            status, CODES.get(status, "http_error"), MESSAGES.get(status, str(error.detail))
-        )
+        code = CODES.get(status, "http_error")
+        message = MESSAGES.get(status, str(error.detail))
+        # Le protocole tus lit certains en-têtes d'une erreur.
+        return _answer(status, code, message, error.headers)
 
     @app.exception_handler(RequestValidationError)
     def bad_request(_request: Request, _error: RequestValidationError):

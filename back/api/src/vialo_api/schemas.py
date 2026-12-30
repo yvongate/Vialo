@@ -42,6 +42,13 @@ class MissionOut(BaseModel):
     captures: list[CaptureOut]
 
 
+class ReservationOut(BaseModel):
+    mission_id: str
+    state: Literal["reserved", "computing", "done", "rejected"]
+    rejection: Error | None
+    captures: list[CaptureOut]
+
+
 def capture_out(session: Session, capture: Capture) -> CaptureOut:
     task = states.latest_task(session, capture.id)
     stage = task.stage if task else None
@@ -78,5 +85,24 @@ def mission_out(session: Session, mission: Mission) -> MissionOut:
         length_m=mission.length_m,
         state=mission.state,
         last_rejection=_last_rejection(session, mission.id) if mission.state == "free" else None,
+        captures=[capture_out(session, capture) for capture in captures],
+    )
+
+
+def reservation_out(session: Session, reservation_id: str) -> ReservationOut | None:
+    """Un essai refusé le reste, même si la mission a été reprise. Un essai abandonné sans refus
+    n'est plus connu."""
+    captures = states.reservation_captures(session, reservation_id)
+    current = session.scalars(
+        select(Mission).where(Mission.reservation_id == reservation_id)
+    ).first()
+    tasks = (states.latest_task(session, capture.id) for capture in captures)
+    refused = next((task for task in tasks if task and task.state == "rejected"), None)
+    if refused is None and current is None:
+        return None
+    return ReservationOut(
+        mission_id=current.id if current else captures[0].mission_id,
+        state="rejected" if refused else current.state,
+        rejection=Error(code=refused.code, message=refused.message) if refused else None,
         captures=[capture_out(session, capture) for capture in captures],
     )

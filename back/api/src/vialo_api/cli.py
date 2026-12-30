@@ -14,13 +14,14 @@ from .models import Mission
 from .settings import data_dir, load_env
 from .storage import Storage
 
-# La machine seule : les scènes ne sont pas floutées (INV-1).
-HOST = "127.0.0.1"
+# Toutes les interfaces, pour le téléphone sur le Wi-Fi. L'application refuse ce qui ne vient pas
+# du réseau local (`network.py`) : les scènes ne sont pas floutées (INV-1).
+HOST = "0.0.0.0"
 REFUSED_EXIT = 2
 
 
-def serve(storage: Storage, port: int) -> None:
-    uvicorn.run(create_app(storage), host=HOST, port=port)
+def serve(storage: Storage, port: int, host: str = HOST) -> None:
+    uvicorn.run(create_app(storage), host=host, port=port)
 
 
 def deposit(storage: Storage, args: argparse.Namespace) -> int:
@@ -51,8 +52,9 @@ def deposit(storage: Storage, args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="vialo-api", description="Serveur de Vialo.")
     commands = parser.add_subparsers(dest="command", required=True)
-    server = commands.add_parser("serve", help="servir l'API sur cette machine")
+    server = commands.add_parser("serve", help="servir l'API sur le réseau local")
     server.add_argument("--port", type=int, default=8000)
+    server.add_argument("--host", default=HOST, help="127.0.0.1 : cette machine seule")
     drop = commands.add_parser("deposit", help="déposer la vidéo d'une mission")
     drop.add_argument(
         "videos", type=Path, nargs="+", help="MP4 ou MOV ; plusieurs : les morceaux dans l'ordre"
@@ -67,6 +69,6 @@ def main(argv: list[str] | None = None) -> None:
             stream.reconfigure(encoding="utf-8")
     storage = Storage(data_dir(load_env()))
     if args.command == "serve":
-        serve(storage, args.port)
+        serve(storage, args.port, args.host)
     else:
         sys.exit(deposit(storage, args))

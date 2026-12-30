@@ -7,6 +7,11 @@ export interface MissionFiles {
   deleteMission(missionId: string): void;
 }
 
+export interface Senders {
+  /** Arrête les envois d'une mission. */
+  cancel(missionId: string): Promise<void>;
+}
+
 export interface Missions {
   reserve(missionId: string): Promise<void>;
   abandon(missionId: string): Promise<void>;
@@ -20,7 +25,12 @@ export function errorCode(error: unknown): string {
   return error instanceof Unreachable ? "unreachable" : "app_error";
 }
 
-export function createMissions(store: Store, api: () => Api, files: MissionFiles): Missions {
+export function createMissions(
+  store: Store,
+  api: () => Api,
+  files: MissionFiles,
+  senders?: Senders,
+): Missions {
   return {
     async reserve(missionId) {
       if (store.find(missionId)) return;
@@ -40,10 +50,15 @@ export function createMissions(store: Store, api: () => Api, files: MissionFiles
     async abandon(missionId) {
       const held = store.find(missionId);
       if (!held) return;
+      await senders?.cancel(missionId);
       try {
         await api().abandon(missionId, held.token);
       } catch (error) {
         if (!(error instanceof ApiError && GONE.includes(error.status))) throw error;
+        // La vidéo vient d'arriver : la rue est en calcul, la prochaine synchronisation le dira.
+        if (error.status === 409 && held.recordings.some((recording) => recording.upload)) {
+          throw error;
+        }
       }
       store.forget(missionId);
       files.deleteMission(missionId);

@@ -105,11 +105,18 @@ export interface VideoFiles {
   delete(missionId: string, name: string): void;
 }
 
+export interface Place {
+  latitude: number;
+  longitude: number;
+}
+
 export interface FilmingDeps {
   missionId: string;
   camera: CameraPort;
   files: VideoFiles;
   store: Store;
+  /** La position du téléphone, quand il la donne (E02-REQ-15). */
+  place?: () => Place | null;
   now?: () => number;
 }
 
@@ -127,12 +134,14 @@ export function createFilming({
   camera,
   files,
   store,
+  place = () => null,
   now = Date.now,
 }: FilmingDeps): FilmingSession {
   let state: Filming = { phase: "ready" };
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let names: { video: string; gyro: string | null } | null = null;
+  let start: Place | null = null;
 
   function set(next: Filming): void {
     state = next;
@@ -177,6 +186,7 @@ export function createFilming({
       const settings = chooseSettings(capabilities, metering);
       const stem = `aller-${now()}`;
       names = { video: `${stem}.mp4`, gyro: settings.gyroscope ? `${stem}.gyro.csv` : null };
+      start = place();
       set({ phase: "starting" });
       const maxDurationMs = MAX_SEGMENT_MS - STOP_MARGIN_MS;
       try {
@@ -211,6 +221,8 @@ export function createFilming({
         durationMs,
         sizeBytes,
         recordedAt: new Date(now()).toISOString(),
+        // Le point A ; à défaut, là où la personne est arrivée.
+        ...(start ?? place()),
       });
       if (gyro && !gyroscope) files.delete(missionId, gyro);
       if (replaced) {

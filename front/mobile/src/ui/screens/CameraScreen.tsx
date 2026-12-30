@@ -13,6 +13,7 @@ import {
 import { clock, megabytes } from "../../logic/format.ts";
 import type { HeldMission } from "../../logic/types.ts";
 import { videoFiles } from "../../platform/files.ts";
+import { usePlace } from "../../platform/location.ts";
 import { Button } from "../components/Button.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
 import { Icon } from "../components/Icon.tsx";
@@ -65,13 +66,18 @@ interface ShootingProps {
 }
 
 function Shooting({ mission, onClose, onRestart }: ShootingProps) {
-  const { t, store, insets, onBack } = useUi();
+  const { t, store, uploads, insets, onBack } = useUi();
   const view = useRef<CameraHandle>(null);
   const metering = useRef<Metering | null>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null | undefined>(undefined);
   const [isBroken, setBroken] = useState(false);
   const [isOpen, setOpen] = useState(false);
   const permission = useCameraPermission();
+  // La position se demande après la caméra ; refusée, on filme quand même.
+  const place = usePlace(permission === "granted");
+
+  // L'ancienne vidéo ne part pas pendant qu'on la refait.
+  useEffect(() => uploads.hold(mission.missionId), [uploads, mission.missionId]);
 
   const session = useMemo(
     () =>
@@ -79,12 +85,13 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
         missionId: mission.missionId,
         files: videoFiles,
         store,
+        place: () => place.current,
         camera: {
           record: (options) => view.current!.record(options),
           stop: () => view.current!.stop(),
         },
       }),
-    [mission.missionId, store],
+    [mission.missionId, store, place],
   );
   const filming = useSyncExternalStore(session.subscribe, session.get);
 

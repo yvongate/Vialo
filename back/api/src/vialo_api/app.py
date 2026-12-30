@@ -6,10 +6,12 @@ from fastapi import FastAPI
 
 from .db import open_database
 from .errors import add_error_handlers
-from .routes import missions, pages, scenes
+from .network import LocalNetworkOnly
+from .routes import missions, pages, reservations, scenes
 from .settings import PROJECT_ROOT
 from .storage import Storage
 from .streets import load_streets
+from .uploads import LatestRequestWins, UnannouncedLength, upload_router
 
 STREETS_FILE = PROJECT_ROOT / "back" / "api" / "missions.geojson"
 PAGES_DIR = PROJECT_ROOT / "front" / "dist"
@@ -25,6 +27,11 @@ def create_app(
     load_streets(app.state.sessions, streets)
     add_error_handlers(app)
     app.include_router(missions.router)
+    app.include_router(reservations.router)
     app.include_router(scenes.router)
+    app.include_router(upload_router(app.state.sessions, storage))
+    app.add_middleware(UnannouncedLength)
+    app.add_middleware(LatestRequestWins)
+    app.add_middleware(LocalNetworkOnly)  # ajouté en dernier : il passe en premier
     pages.add_pages(app, pages_dir)
     return app

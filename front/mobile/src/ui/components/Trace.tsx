@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { fitLine, type Point } from "../../logic/geometry.ts";
+import { fitLine, type Point, splitLine } from "../../logic/geometry.ts";
 import type { Line } from "../../logic/types.ts";
 import { useUi } from "../context.ts";
 import { type Colors, palettes } from "../theme.ts";
@@ -24,8 +24,15 @@ const ANY_STREET: Line = [
 export interface TraceProps {
   line: Line;
   height: number;
-  /** `mine` : réservée par vous ; `filmed` : gardée dans le téléphone ; `rail` : à parcourir. */
-  variant: "mine" | "filmed" | "rail";
+  /** `mine` : réservée par vous ; `filmed` : gardée dans le téléphone ; `rail` : à parcourir ;
+   * `computing` : en calcul, creux ; `done` : faite ; `refused` : à refilmer. */
+  variant: "mine" | "filmed" | "rail" | "computing" | "done" | "refused";
+  /** Sur un rail, la part envoyée, de 0 à 1. */
+  progress?: number;
+  /** L'envoi est coupé : une brèche marque l'endroit de la reprise. */
+  isCut?: boolean;
+  /** Le fond sous le trait, pour le creux et la brèche. */
+  background?: string;
   /** Les bouts A et B ; une petite vignette n'en a pas. */
   hasEnds?: boolean;
   /** Couleurs imposées : la caméra est sombre dans les deux thèmes. */
@@ -45,12 +52,23 @@ export function ToFilmTrace() {
   );
 }
 
-export function Trace({ line, height, variant, hasEnds = true, colors: imposed }: TraceProps) {
+export function Trace(props: TraceProps) {
+  const { line, height, variant, progress, isCut, hasEnds = true, colors: imposed } = props;
   const ui = useUi();
   const colors = imposed ?? ui.colors;
   const [width, setWidth] = useState(0);
   const points: Point[] = width ? fitLine(line, width, height, hasEnds ? END : 8) : [];
   const thick = hasEnds ? 8 : 4;
+  const under = props.background ?? colors.bg;
+  const [sent, rest] = progress === undefined ? [[], []] : splitLine(points, progress, isCut ? 8 : 0);
+  const color = {
+    mine: colors.accent,
+    filmed: colors.success,
+    rail: colors.border,
+    computing: colors.success,
+    done: colors.success,
+    refused: colors.accentLine,
+  }[variant];
   const ink = ui.scheme === "dark" ? palettes.dark.text : palettes.light.text;
 
   return (
@@ -58,9 +76,18 @@ export function Trace({ line, height, variant, hasEnds = true, colors: imposed }
       {variant === "mine" && <Strokes lines={[points]} color={ink} thickness={thick + (hasEnds ? 6 : 3)} />}
       <Strokes
         lines={[points]}
-        color={variant === "mine" ? colors.accent : variant === "filmed" ? colors.success : colors.border}
-        thickness={thick}
+        color={color}
+        thickness={variant === "computing" ? thick + 2 : thick}
+        dash={variant === "refused" ? [thick, thick + 4] : undefined}
       />
+      {variant === "computing" && <Strokes lines={[points]} color={under} thickness={thick - 2} />}
+      {sent.length > 1 && (
+        <>
+          {isCut && <Strokes lines={[points]} color={under} thickness={thick + 2} />}
+          {isCut && <Strokes lines={[rest]} color={colors.border} thickness={thick} />}
+          <Strokes lines={[sent]} color={colors.success} thickness={thick} />
+        </>
+      )}
       {hasEnds && points.length > 1 && (
         <>
           <End label="A" at={points[0]} colors={colors} />

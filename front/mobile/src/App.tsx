@@ -1,14 +1,16 @@
 /** L'application : ce que les écrans partagent, les trois onglets et l'écran du dessus. */
 import { useFonts } from "expo-font";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BackHandler, StatusBar, StyleSheet, useColorScheme, View } from "react-native";
+import { AppState, BackHandler, StatusBar, StyleSheet, useColorScheme, View } from "react-native";
 
 import { getLocale, getInsets } from "../modules/vialo-system/index.ts";
+import { onUploadEvent, uploader } from "../modules/vialo-upload/index.ts";
 import { createApi } from "./logic/api.ts";
 import { toFilm } from "./logic/format.ts";
 import { createMissions } from "./logic/missions.ts";
 import { back, openOver, type Route, showTab, startRoute, type Tab } from "./logic/navigation.ts";
 import { createStore } from "./logic/store.ts";
+import { createUploads } from "./logic/uploads.ts";
 import { stateStorage, videoFiles } from "./platform/files.ts";
 import { TabBar } from "./ui/components/TabBar.tsx";
 import { type Ui, UiContext } from "./ui/context.ts";
@@ -17,6 +19,7 @@ import { AddressScreen } from "./ui/screens/AddressScreen.tsx";
 import { CameraScreen } from "./ui/screens/CameraScreen.tsx";
 import { MapScreen } from "./ui/screens/MapScreen.tsx";
 import { MissionsScreen } from "./ui/screens/MissionsScreen.tsx";
+import { TrackingScreen } from "./ui/screens/TrackingScreen.tsx";
 import { chooseLang, TEXTS } from "./ui/texts.ts";
 import { fonts, palettes } from "./ui/theme.ts";
 
@@ -39,7 +42,8 @@ function Root() {
   const [api] = useState(
     () => () => createApi(store.get().server!, (url, init) => fetch(url, init)),
   );
-  const [missions] = useState(() => createMissions(store, api, videoFiles));
+  const [uploads] = useState(() => createUploads({ store, api, uploader, files: videoFiles }));
+  const [missions] = useState(() => createMissions(store, api, videoFiles, uploads));
   const [route, setRoute] = useState<Route>(() => startRoute(store.get().server));
   const [held, setHeld] = useState(() => store.get().held);
 
@@ -47,6 +51,9 @@ function Root() {
   useEffect(() => {
     getInsets().then(setInsets, () => {});
   }, []);
+
+  // Les envois continuent hors de l'écran : leurs nouvelles arrivent du module.
+  useEffect(() => onUploadEvent((event) => void uploads.handle(event).catch(() => {})), [uploads]);
 
   const current = useRef(route);
   current.current = route;
@@ -67,6 +74,22 @@ function Root() {
     return () => listener.remove();
   }, [store]);
 
+  // Ce qui attend part quand le serveur répond : au retour dans l'application, après un tournage,
+  // puis toutes les 10 secondes.
+  const isFilming = route.over?.name === "camera";
+  useEffect(() => {
+    const sync = () => void uploads.sync().catch(() => {});
+    sync();
+    const timer = setInterval(sync, 10_000);
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") sync();
+    });
+    return () => {
+      clearInterval(timer);
+      listener.remove();
+    };
+  }, [uploads, isFilming]);
+
   const ui = useMemo<Ui>(
     () => ({
       t: TEXTS[lang],
@@ -76,16 +99,18 @@ function Root() {
       insets,
       store,
       missions,
+      uploads,
       api,
       onBack,
     }),
-    [lang, scheme, insets, store, missions, api, onBack],
+    [lang, scheme, insets, store, missions, uploads, api, onBack],
   );
 
   const { tab, over } = route;
   const select = (next: Tab) => setRoute(showTab(next));
   const openAddress = () => setRoute(openOver(current.current, { name: "address" }));
-  const closeOver = () => setRoute({ ...current.current, over: null });
+  const closeOver = useCallback(() => setRoute({ ...current.current, over: null }), []);
+  const film = (missionId: string) => setRoute(openOver(current.current, { name: "camera", missionId }));
   const isDarkBehind = scheme === "dark" || over?.name === "camera";
 
   return (
@@ -104,8 +129,9 @@ function Root() {
           </View>
           {tab === "missions" && !over && (
             <MissionsScreen
-              onFilm={(missionId) => setRoute(openOver(current.current, { name: "camera", missionId }))}
+              onFilm={film}
               onOpenMap={() => select("map")}
+              onTrack={(missionId) => setRoute(openOver(current.current, { name: "tracking", missionId }))}
             />
           )}
           {tab === "account" && !over && <AccountScreen onOpenAddress={openAddress} />}
@@ -113,10 +139,17 @@ function Root() {
         </View>
         {over && (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: ui.colors.bg }]}>
-            {over.name === "address" ? (
-              <AddressScreen onDone={closeOver} />
-            ) : (
+            {over.name === "address" && <AddressScreen onDone={closeOver} />}
+            {over.name === "camera" && (
               <CameraScreen missionId={over.missionId} onClose={closeOver} />
+            )}
+            {over.name === "tracking" && (
+              <TrackingScreen
+                missionId={over.missionId}
+                onClose={closeOver}
+                onOpenMap={() => select("map")}
+                onFilm={film}
+              />
             )}
           </View>
         )}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { clock, toFilm } from "../src/logic/format.ts";
-import { dashes, fitLine, segments } from "../src/logic/geometry.ts";
+import { dashes, fitLine, segments, splitLine } from "../src/logic/geometry.ts";
 import { back, openOver, showTab, START, startRoute } from "../src/logic/navigation.ts";
 import { createStore } from "../src/logic/store.ts";
 import type { HeldMission } from "../src/logic/types.ts";
@@ -56,6 +56,27 @@ test("un tronçon devient un rectangle à bouts ronds, centré", () => {
   assert.deepEqual(segments([[0, 10], [20, 10]], 4), [
     { left: -2, top: 8, width: 24, height: 4, angle: 0 },
   ]);
+});
+
+test("le trait envoyé s'arrête à la part atteinte, avec une brèche si l'envoi est coupé", () => {
+  const line: [number, number][] = [[0, 0], [10, 0], [10, 10]];
+  assert.deepEqual(splitLine(line, 0.75), [
+    [[0, 0], [10, 0], [10, 5]],
+    [[10, 5], [10, 10]],
+  ]);
+  assert.deepEqual(splitLine(line, 0.25, 8), [
+    [[0, 0], [5, 0]],
+    [[10, 3], [10, 10]],
+  ]);
+  assert.deepEqual(splitLine(line, 0), [[], line]);
+  assert.deepEqual(splitLine(line, 2), [line, []]);
+});
+
+test("un état écrit avant l'envoi se relit sans rien perdre", () => {
+  const old = JSON.stringify({ version: 1, server: "http://pc:8000", held: [{ missionId: "x", recordings: [] }] });
+  const store = createStore({ read: () => [old], write: () => {} });
+  assert.equal(store.get().held.length, 1);
+  assert.deepEqual(store.get().sent, []);
 });
 
 test("le pointillé suit les coudes", () => {

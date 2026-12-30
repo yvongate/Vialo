@@ -77,10 +77,11 @@ def test_a_free_mission_tells_why_the_video_was_refused(tmp_path, storage, sessi
     assert mission["last_rejection"]["code"] == "video_too_long"
 
 
-def test_the_server_only_listens_on_this_machine(monkeypatch):
+def test_the_server_listens_for_the_local_network(monkeypatch):
     started = {}
     monkeypatch.setattr(cli.uvicorn, "run", lambda app, **options: started.update(options))
 
     cli.main(["serve", "--port", "8123"])
-
-    assert started == {"host": "127.0.0.1", "port": 8123}
+    assert started == {"host": "0.0.0.0", "port": 8123}
+    cli.main(["serve", "--host", "127.0.0.1"])
+    assert started == {"host": "127.0.0.1", "port": 8000}

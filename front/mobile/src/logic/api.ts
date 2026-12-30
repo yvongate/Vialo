@@ -1,5 +1,5 @@
 /** Les appels de l'application à l'API (docs/contract.yaml). */
-import type { Line } from "./types.ts";
+import type { Direction, Line } from "./types.ts";
 
 export const TIMEOUT_MS = 6_000; // la page attend une réponse 15 s : deux appels y tiennent
 
@@ -23,8 +23,18 @@ export interface MissionInfo {
   line: Line;
 }
 
+/** Ce que devient un essai : `GET /api/reservations/{id}`. */
+export interface Essay {
+  state: "reserved" | "computing" | "done" | "rejected";
+  /** Code du refus. */
+  rejection: string | null;
+  /** Les morceaux que le serveur a reçus en entier. */
+  captures: { direction: Direction; position: number; taskState: string | null }[];
+}
+
 export interface Api {
   ping(): Promise<void>;
+  reservation(reservationId: string): Promise<Essay>;
   mission(id: string): Promise<MissionInfo>;
   reserve(id: string): Promise<{ reservationId: string; token: string }>;
   abandon(id: string, token: string): Promise<void>;
@@ -69,6 +79,30 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
   return {
     async ping() {
       if (!Array.isArray(await call("/api/missions"))) throw unexpected();
+    },
+    async reservation(reservationId) {
+      const body = (await call(`/api/reservations/${encodeURIComponent(reservationId)}`)) as {
+        state?: unknown;
+        rejection?: { code?: unknown } | null;
+        captures?: unknown;
+      } | null;
+      // Une vidéo s'efface sur la foi de cette réponse : rien d'approximatif.
+      const state = body?.state;
+      if (
+        (state !== "reserved" && state !== "computing" && state !== "done" && state !== "rejected") ||
+        !Array.isArray(body?.captures)
+      ) {
+        throw unexpected();
+      }
+      const captures = (body.captures as Record<string, unknown>[]).map((capture) => {
+        const { direction, position, task_state: task } = capture ?? {};
+        if ((direction !== "out" && direction !== "back") || typeof position !== "number") {
+          throw unexpected();
+        }
+        return { direction, position, taskState: typeof task === "string" ? task : null } as const;
+      });
+      const code = body.rejection?.code;
+      return { state, rejection: typeof code === "string" ? code : null, captures };
     },
     async mission(id) {
       const body = (await call(path(id))) as {

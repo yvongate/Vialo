@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import type { Api } from "../logic/api.ts";
 import type { Missions } from "../logic/missions.ts";
 import type { Store } from "../logic/store.ts";
+import type { Uploads } from "../logic/uploads.ts";
 import type { Lang, Texts } from "./texts.ts";
 import type { Colors } from "./theme.ts";
 
@@ -15,6 +16,7 @@ export interface Ui {
   insets: { top: number; bottom: number };
   store: Store;
   missions: Missions;
+  uploads: Uploads;
   /** Le client du serveur saisi. */
   api(): Api;
   /** L'écran visible prend le retour d'Android ; il rend `true` s'il s'en occupe. */
@@ -28,6 +30,12 @@ export const useUi = () => useContext(UiContext)!;
 export function useStored() {
   const { store } = useUi();
   return useSyncExternalStore(store.subscribe, store.get);
+}
+
+/** Les envois en cours. */
+export function useLive() {
+  const { uploads } = useUi();
+  return useSyncExternalStore(uploads.subscribe, uploads.live);
 }
 
 export type ServerStatus = "checking" | "online" | "offline";

@@ -5,6 +5,7 @@ captures/<capture_id>/output   report.json, manifest.json, scene.spz, aperçus
 captures/<capture_id>/work     étapes reprenables
 captures/<capture_id>/save     entraînement en cours
 scenes/<scene_id>              manifest.json, scene.spz, preview.jpg
+uploads/                       envois tus en cours
 """
 
 import os
@@ -19,6 +20,10 @@ class Storage:
     @property
     def database(self) -> Path:
         return self.root / "db.sqlite"
+
+    @property
+    def uploads(self) -> Path:
+        return self.root / "uploads"
 
     def capture(self, capture_id: str) -> Path:
         return self.root / "captures" / capture_id

@@ -26,6 +26,8 @@ ils sont téléchargés à l'installation. Seuls les polices et les tracés des 
 | [Expo](https://github.com/expo/expo), dont expo-file-system et expo-font | construit l'application, garde les fichiers, charge les polices | [MIT](https://github.com/expo/expo/blob/main/LICENSE), © 650 Industries, Inc. |
 | [React Native](https://github.com/facebook/react-native) et [React](https://github.com/facebook/react) | écrans natifs | MIT, © Meta Platforms, Inc. |
 | [react-native-webview](https://github.com/react-native-webview/react-native-webview) | affiche la page de la carte | MIT |
+| [expo-location](https://github.com/expo/expo/tree/main/packages/expo-location) | la position GPS d'une rue filmée | MIT, © 650 Industries, Inc. |
+| [tus-android-client](https://github.com/tus/tus-android-client) et [tus-java-client](https://github.com/tus/tus-java-client) | envoi de la vidéo avec reprise, dans notre module Kotlin | MIT |
 | [CameraX](https://developer.android.com/media/camera/camerax) | aperçu et enregistrement vidéo, dans notre module Kotlin | Apache 2.0, The Android Open Source Project |
 
 ## Polices
@@ -38,6 +40,7 @@ copiées dans `front/fonts/` sous la [licence SIL Open Font 1.1](front/fonts/OFL
 | Projet | Rôle dans Vialo | Licence |
 |---|---|---|
 | [FastAPI](https://github.com/fastapi/fastapi) | l'API | MIT |
+| [tuspyserver](https://pypi.org/project/tuspyserver/) | reçoit les envois avec reprise (protocole tus) | MIT |
 | [Uvicorn](https://github.com/Kludex/uvicorn) | fait tourner l'API | BSD 3-Clause |
 | [Pydantic](https://github.com/pydantic/pydantic) | vérifie les fichiers et les réponses | MIT |
 | [SQLAlchemy](https://github.com/sqlalchemy/sqlalchemy) et [Alembic](https://github.com/sqlalchemy/alembic) | base SQLite et ses migrations | MIT |

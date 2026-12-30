@@ -17,7 +17,7 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Calcul loué sur RunPod ([`back/launcher/runpod`](back/launcher/runpod)) | écrit, jamais essayé sur RunPod |
 | Carte du quartier et réservation d'une rue ([`front`](front/README.md)) | fonctionne |
 | Application Android : réserver une rue et la filmer ([`front/mobile`](front/mobile)) | écrite, jamais construite ni essayée sur un téléphone |
-| Envoi de la vidéo depuis l'application | à construire |
+| Envoi de la vidéo, avec reprise après une coupure | serveur essayé sur PC ; côté téléphone, écrit mais jamais construit |
 
 ## De la vidéo à la rue
 
@@ -100,8 +100,12 @@ la racine :
 ```sh
 uv run --project back/api vialo-api deposit ma-video.mp4        # MP4 ou MOV, 60 secondes au plus
 uv run --project back/launcher vialo-launcher run --until-idle  # sans l'option : tourne sans fin
-uv run --project back/api vialo-api serve                       # http://127.0.0.1:8000, cette machine seule
+uv run --project back/api vialo-api serve                       # http://127.0.0.1:8000 et le réseau local
 ```
+
+`serve` répond au PC et aux appareils de son réseau local, et refuse toute autre adresse. N'ouvrez aucun port de
+votre box vers Internet. `--host 127.0.0.1` limite le serveur au PC seul. Windows peut demander d'autoriser le
+programme dans son pare-feu : autorisez-le sur les réseaux privés seulement.
 
 La carte du quartier est à l'adresse http://127.0.0.1:8000, après `npm install` et `npm run build` dans `front`.
 Ses rues viennent d'[OpenStreetMap](https://www.openstreetmap.org/copyright) (© ses contributeurs) ; le fond de
@@ -113,8 +117,11 @@ Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoy
 ### L'application Android
 
 L'application est dans [`front/mobile`](front/mobile) (Expo, React Native), avec deux modules Kotlin : le tournage
-(CameraX) et les bords de l'écran. Elle garde l'adresse du serveur, affiche sa carte, réserve une rue et la filme
-sans réseau, 1 minute au plus. La vidéo reste dans le téléphone : l'envoi vient ensuite.
+(CameraX), l'envoi et les bords de l'écran. Elle garde l'adresse du serveur, affiche sa carte, réserve une rue et
+la filme sans réseau, 1 minute au plus. La vidéo part seule quand le serveur répond, reprend où elle s'était
+arrêtée après une coupure, et n'est effacée du téléphone qu'une fois reçue en entier. « Mes missions » montre
+l'état de chaque rue filmée. L'envoi continue quand l'application passe à l'arrière-plan ; fermée, elle reprend à
+sa prochaine ouverture.
 
 ```sh
 cd front/mobile
@@ -124,8 +131,8 @@ npx tsc --noEmit
 ```
 
 Elle demande une construction avec le SDK Android (`npx expo run:android`), qui n'a pas encore été faite : les
-modules Kotlin n'ont jamais été compilés. Le téléphone joint le serveur en http sur le Wi-Fi local, et
-`vialo-api serve` n'écoute pour l'instant que la machine seule.
+modules Kotlin n'ont jamais été compilés. Le téléphone joint le serveur en http sur le Wi-Fi local : dans
+l'application, saisissez l'adresse du PC sur ce réseau (`ipconfig` la donne), suivie de `:8000`.
 
 ### Le serveur, avec un GPU loué sur RunPod
 

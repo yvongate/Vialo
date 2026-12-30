@@ -128,6 +128,30 @@ test("sans ces capacités : tournage automatique, sans erreur", async (t) => {
   }
 });
 
+test("la position du point A est gardée avec la vidéo, quand le téléphone la donne", async (t) => {
+  const { store, files, camera } = await reserved(t);
+  let fix: { latitude: number; longitude: number } | null = { latitude: 5.294, longitude: -3.95 };
+  const session = createFilming({ missionId: RUE_A, camera, files, store, place: () => fix });
+  camera.onFinished = session.finished;
+
+  await session.record(NONE, null);
+  fix = { latitude: 5.295, longitude: -3.949 };
+  t.mock.timers.tick(10_000);
+  await session.stop();
+
+  const [recording] = store.find(RUE_A)!.recordings;
+  assert.deepEqual([recording.latitude, recording.longitude], [5.294, -3.95]);
+});
+
+test("sans position, la vidéo est gardée sans latitude ni longitude", async (t) => {
+  const { store, camera, session } = await reserved(t);
+  await session.record(NONE, null);
+  t.mock.timers.tick(10_000);
+  await session.stop();
+  assert.equal(camera.options !== null, true);
+  assert.equal("latitude" in store.find(RUE_A)!.recordings[0], false);
+});
+
 test("la pose reste dans les bornes de la caméra", () => {
   // Pénombre : la sensibilité maximale ne suffit pas, la pose s'allonge.
   const dark = chooseSettings(FULL, { exposureNs: 33_000_000, iso: 1600 });

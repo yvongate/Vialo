@@ -13,22 +13,38 @@ export function fakeServer() {
       [RUE_B, "Rue des Pêcheurs"],
     ].map(([id, name]) => [id, { name, token: null as string | null }]),
   );
+  /** Ce que rend `GET /api/reservations/{id}`. */
+  const essays = new Map<
+    string,
+    {
+      state: "reserved" | "computing" | "done" | "rejected";
+      rejection: { code: string; message: string } | null;
+      captures: { direction: string; position: number; task_state: string | null }[];
+    }
+  >();
   const server = {
+    essays,
     missions,
     online: true,
+    /** L'adresse à laquelle il répond : la box peut en donner une autre. */
+    address: SERVER,
     calls: [] as string[],
     isFree: (id: string) => missions.get(id)!.token === null,
     /** Une autre personne réserve la rue. */
     take: (id: string) => void (missions.get(id)!.token = "jeton-d-une-autre"),
     async fetch(url: string, init: RequestInit = {}): Promise<Response> {
       const method = init.method ?? "GET";
-      const path = url.replace(SERVER, "");
+      const path = url.replace(server.address, "");
       server.calls.push(`${method} ${path}`);
-      if (!server.online || !url.startsWith(SERVER)) throw new TypeError("Network request failed");
+      if (!server.online || !url.startsWith(server.address)) throw new TypeError("Network request failed");
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
       const refuse = (status: number, code: string) => json(status, { code, message: code });
       if (path === "/api/missions") return json(200, []);
-      const [, , , id, reservation] = path.split("/");
+      const [, , resource, id, reservation] = path.split("/");
+      if (resource === "reservations") {
+        const essay = essays.get(id);
+        return essay ? json(200, { mission_id: id.slice("essai-".length), ...essay }) : refuse(404, "not_found");
+      }
       const mission = missions.get(id);
       if (!mission) return refuse(404, "not_found");
       if (!reservation) {
@@ -38,12 +54,14 @@ export function fakeServer() {
       if (method === "POST") {
         if (mission.token) return refuse(409, "mission_not_free");
         mission.token = `jeton-${id.slice(0, 4)}`;
+        essays.set(`essai-${id}`, { state: "reserved", rejection: null, captures: [] });
         return json(201, { reservation_id: `essai-${id}`, reservation_token: mission.token });
       }
       if (!mission.token) return refuse(409, "mission_not_reserved");
       const token = (init.headers as Record<string, string>)["X-Reservation-Token"];
       if (token !== mission.token) return refuse(403, "bad_reservation");
       mission.token = null;
+      essays.delete(`essai-${id}`);
       return new Response(null, { status: 204 });
     },
   };

@@ -15,5 +15,9 @@ export const walkMinutes = (lengthM: number) => Math.max(1, Math.round(lengthM /
 export const outward = (mission: HeldMission): Recording | undefined =>
   mission.recordings.find((recording) => recording.direction === "out" && recording.position === 0);
 
+/** Ce que pèsent les vidéos d'une mission. */
+export const videoBytes = (mission: HeldMission) =>
+  mission.recordings.reduce((total, recording) => total + recording.sizeBytes, 0);
+
 /** La pastille de « Mes missions » : les rues à filmer ou à finir. */
 export const toFilm = (held: HeldMission[]) => held.filter((mission) => !outward(mission)).length;
