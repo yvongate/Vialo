@@ -3,6 +3,8 @@
 Chacune fait sa transaction : la tâche, la scène et la mission changent ensemble ou pas du tout.
 """
 
+import hashlib
+import secrets
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -115,6 +117,29 @@ def reserve_mission(sessions: Sessions, mission_id: str, token_hash: str | None 
         mission.reservation_id = new_id()
         mission.reservation_token_hash = token_hash
         return mission.reservation_id
+
+
+def token_hash(token: str) -> str:
+    """Le jeton est long et tiré au hasard : une empreinte simple suffit."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def reserve_with_token(sessions: Sessions, mission_id: str) -> tuple[str, str]:
+    """(identifiant de l'essai, jeton). Seule l'empreinte du jeton est gardée."""
+    token = secrets.token_urlsafe(32)
+    return reserve_mission(sessions, mission_id, token_hash(token)), token
+
+
+def abandon_mission(sessions: Sessions, mission_id: str, token: str) -> None:
+    """Rend libre une mission réservée, pour qui présente son jeton. Les vidéos reçues restent."""
+    with sessions.begin() as session:
+        mission = _mission(session, mission_id)
+        if mission.state != "reserved":
+            raise StateError("mission_not_reserved", "Cette mission n'est pas réservée.")
+        expected = mission.reservation_token_hash
+        if expected is None or not secrets.compare_digest(expected, token_hash(token)):
+            raise StateError("bad_reservation", "Ce jeton n'est pas celui de la réservation.")
+        _free(mission)
 
 
 def release_mission(sessions: Sessions, mission_id: str, reservation_id: str) -> None:

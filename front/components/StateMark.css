@@ -1,0 +1,10 @@
+.state-mark { display: inline-block; flex: none; width: 28px; height: var(--space-2); border-radius: var(--space-2); }
+.state-mark--free {
+  height: var(--space-1);
+  /* Deux tirets, quelle que soit la largeur. */
+  background: linear-gradient(90deg, var(--accent-line) 0 40%, transparent 40% 60%, var(--accent-line) 60%);
+}
+.state-mark--mine { height: var(--space-3); border: 2px solid var(--text); background: var(--accent); width: 32px; }
+.state-mark--taken { height: var(--space-1); background: var(--reserved); }
+.state-mark--computing { height: var(--space-3); border: 2px solid var(--success); }
+.state-mark--done { background: var(--success); }

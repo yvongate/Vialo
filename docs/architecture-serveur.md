@@ -191,7 +191,7 @@ Les rues, de A à B, sont le contenu de départ de la base.
 
 Retour arrière : remettre la copie de `db.sqlite`.
 
-**Missions.** Le dépôt contient `back/api/missions.geojson`, tiré une fois d'OpenStreetMap avec mention de la source. L'API charge ce fichier quand la table `mission` est vide.
+**Missions.** Le dépôt contient `back/api/missions.geojson`, tiré une fois d'OpenStreetMap avec mention de la source. L'API charge ce fichier quand aucune mission n'a de tracé : les missions d'essai de la commande de dépôt, sans tracé, ne comptent pas et ne sont pas listées.
 
 ## Component and state flows
 

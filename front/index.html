@@ -4,18 +4,24 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Vialo</title>
-    <link rel="stylesheet" href="/src/style.css" />
-    <script type="module" src="/src/main.ts"></script>
+    <link rel="icon" href="data:," />
+    <script type="module" src="/src/carte/main.ts"></script>
   </head>
   <body>
-    <canvas id="view" aria-label="Scène en 3D"></canvas>
-    <p id="status" role="status">Chargement…</p>
-    <p id="private" hidden>Scène privée : visages et plaques non floutés</p>
-    <button id="fullscreen" type="button" aria-label="Plein écran" hidden>⛶</button>
-    <nav id="controls" aria-label="Déplacement" hidden>
-      <button id="back" type="button" aria-label="Reculer">▼</button>
-      <input id="progress" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position sur le trajet" />
-      <button id="forward" type="button" aria-label="Avancer">▲</button>
-    </nav>
+    <main>
+      <nav data-region="streets"></nav>
+      <div id="map"></div>
+      <div data-region="counter"></div>
+      <div data-region="sheet"></div>
+      <div class="bottom">
+        <p class="credits">
+          © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>,
+          © <a href="https://openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>,
+          <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>
+        </p>
+        <div data-region="legend"></div>
+        <div data-region="empty"></div>
+      </div>
+    </main>
   </body>
 </html>

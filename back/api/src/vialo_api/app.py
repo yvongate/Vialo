@@ -1,19 +1,30 @@
 """L'application FastAPI."""
 
+from pathlib import Path
+
 from fastapi import FastAPI
 
 from .db import open_database
 from .errors import add_error_handlers
-from .routes import missions, scenes
+from .routes import missions, pages, scenes
+from .settings import PROJECT_ROOT
 from .storage import Storage
+from .streets import load_streets
+
+STREETS_FILE = PROJECT_ROOT / "back" / "api" / "missions.geojson"
+PAGES_DIR = PROJECT_ROOT / "front" / "dist"
 
 
-def create_app(storage: Storage) -> FastAPI:
-    """Ouvre la base (et applique les migrations), puis monte les routes."""
+def create_app(
+    storage: Storage, *, streets: Path = STREETS_FILE, pages_dir: Path = PAGES_DIR
+) -> FastAPI:
+    """Ouvre la base (migrations, puis rues du quartier), puis monte les routes et les pages."""
     app = FastAPI(title="API Vialo", version="1")
     app.state.storage = storage
     app.state.sessions = open_database(storage)
+    load_streets(app.state.sessions, streets)
     add_error_handlers(app)
     app.include_router(missions.router)
     app.include_router(scenes.router)
+    pages.add_pages(app, pages_dir)
     return app

@@ -10,6 +10,8 @@ paths:
   /api/missions:
     get:
       summary: Toutes les missions du quartier
+      description: >
+        Les bouts de rue seulement : les missions d'essai, sans tracé, ne sont pas listées.
       responses:
         "200":
           description: Liste des missions
@@ -63,8 +65,17 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: La mission est libre }
-        "403": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
+        "403":
+          description: "code: bad_reservation (ce n'est pas le jeton de cette réservation)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "code: mission_not_reserved (libre, en calcul ou faite : rien à abandonner)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/reservations/{reservation_id}:
     parameters:

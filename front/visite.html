@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Vialo</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <canvas id="view" aria-label="Scène en 3D"></canvas>
+    <p id="status" role="status">Chargement…</p>
+    <p id="private" hidden>Scène privée : visages et plaques non floutés</p>
+    <button id="fullscreen" type="button" aria-label="Plein écran" hidden>⛶</button>
+    <nav id="controls" aria-label="Déplacement" hidden>
+      <button id="back" type="button" aria-label="Reculer">▼</button>
+      <input id="progress" type="range" min="0" max="1" step="0.001" value="0" aria-label="Position sur le trajet" />
+      <button id="forward" type="button" aria-label="Avancer">▲</button>
+    </nav>
+  </body>
+</html>

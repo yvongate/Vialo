@@ -15,7 +15,8 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Écrans de l'application ([`DESIGN.md`](DESIGN.md)) | dessinés |
 | Serveur : dépôt d'une vidéo et file de calcul ([`back/api`](back/api), [`back/launcher`](back/launcher)) | fonctionne sans GPU, avec une scène toute prête |
 | Calcul loué sur RunPod ([`back/launcher/runpod`](back/launcher/runpod)) | écrit, jamais essayé sur RunPod |
-| Carte et application Android | à construire |
+| Carte du quartier et réservation d'une rue ([`front`](front/README.md)) | fonctionne |
+| Application Android | à construire |
 
 ## De la vidéo à la rue
 
@@ -86,7 +87,7 @@ npm test
 npm run dev
 ```
 
-La page affiche une scène que vous avez construite : le dépôt n'en contient pas encore. Une scène de démonstration
+La visite (`/visite.html?scene=salon`) affiche une scène que vous avez construite : le dépôt n'en contient pas encore. Une scène de démonstration
 viendra plus tard. Pour construire la vôtre, suivez le [guide de la reconstruction](back/worker/README.md).
 
 ### Le serveur, sans GPU
@@ -100,6 +101,11 @@ uv run --project back/api vialo-api deposit ma-video.mp4        # MP4 ou MOV, 60
 uv run --project back/launcher vialo-launcher run --until-idle  # sans l'option : tourne sans fin
 uv run --project back/api vialo-api serve                       # http://127.0.0.1:8000, cette machine seule
 ```
+
+La carte du quartier est à l'adresse http://127.0.0.1:8000, après `npm install` et `npm run build` dans `front`.
+Ses rues viennent d'[OpenStreetMap](https://www.openstreetmap.org/copyright) (© ses contributeurs) ; le fond de
+carte, d'[OpenFreeMap](https://openfreemap.org/), demande Internet. Dans un navigateur, la carte se lit
+seulement : on réserve une rue depuis l'application.
 
 Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoyer la vidéo.
 

@@ -1,11 +1,33 @@
-from fastapi import APIRouter
+from typing import Annotated
 
-from .. import schemas
-from ..errors import not_found
+from fastapi import APIRouter, Header, Response
+from sqlalchemy import literal_column, select
+
+from .. import schemas, states
+from ..errors import ApiError, not_found
 from ..models import Mission
 from .deps import SessionsDep, known_id
 
 router = APIRouter(prefix="/api/missions")
+
+# Code d'une demande impossible, donné par `states`, et statut de la réponse.
+STATUSES = {"mission_not_free": 409, "mission_not_reserved": 409, "bad_reservation": 403}
+
+
+def _refused(error: states.StateError) -> ApiError:
+    if error.code == "mission_not_found":
+        return not_found()
+    return ApiError(STATUSES[error.code], error.code, error.message)
+
+
+@router.get("")
+def list_missions(sessions: SessionsDep) -> list[schemas.MissionOut]:
+    """Les bouts de rue. Une mission d'essai, sans tracé, n'est pas sur la carte."""
+    with sessions.begin() as session:
+        streets = session.scalars(
+            select(Mission).where(Mission.length_m > 0).order_by(literal_column("mission.rowid"))
+        )
+        return [schemas.mission_out(session, mission) for mission in streets]
 
 
 @router.get("/{mission_id}")
@@ -15,3 +37,24 @@ def get_mission(mission_id: str, sessions: SessionsDep) -> schemas.MissionOut:
         if mission is None:
             raise not_found()
         return schemas.mission_out(session, mission)
+
+
+@router.post("/{mission_id}/reservation", status_code=201)
+def reserve(mission_id: str, sessions: SessionsDep) -> schemas.ReservationCreated:
+    try:
+        reservation_id, token = states.reserve_with_token(sessions, known_id(mission_id))
+    except states.StateError as error:
+        raise _refused(error) from None
+    return schemas.ReservationCreated(reservation_id=reservation_id, reservation_token=token)
+
+
+@router.delete("/{mission_id}/reservation", status_code=204, response_class=Response)
+def abandon(
+    mission_id: str,
+    sessions: SessionsDep,
+    token: Annotated[str, Header(alias="X-Reservation-Token")],
+) -> None:
+    try:
+        states.abandon_mission(sessions, known_id(mission_id), token)
+    except states.StateError as error:
+        raise _refused(error) from None

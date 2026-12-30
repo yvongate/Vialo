@@ -17,6 +17,11 @@ class Error(BaseModel):
     message: str
 
 
+class ReservationCreated(BaseModel):
+    reservation_id: str
+    reservation_token: str
+
+
 class CaptureOut(BaseModel):
     id: str
     direction: Literal["out", "back"]

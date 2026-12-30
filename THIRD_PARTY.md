@@ -1,7 +1,7 @@
 # Projets utilisés
 
 Vialo s'appuie sur les projets ci-dessous. Leur code et leurs poids ne sont pas copiés dans ce dépôt :
-ils sont téléchargés à l'installation.
+ils sont téléchargés à l'installation. Seuls les polices et les tracés des rues sont copiés.
 
 | Projet | Rôle dans Vialo | Licence |
 |---|---|---|
@@ -10,6 +10,19 @@ ils sont téléchargés à l'installation.
 | [gsplat](https://github.com/nerfstudio-project/gsplat) | dessine et entraîne la scène 3D | [Apache 2.0](https://github.com/nerfstudio-project/gsplat/blob/v1.5.3/LICENSE) |
 | [Spark](https://github.com/sparkjsdev/spark) | affiche la scène dans le navigateur | [MIT](https://github.com/sparkjsdev/spark/blob/main/LICENSE), © 2025 World Labs Technologies, Inc. |
 | [three.js](https://github.com/mrdoob/three.js) | 3D dans le navigateur | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE), © 2010-2026 three.js authors |
+
+## Carte
+
+| Projet | Rôle dans Vialo | Licence |
+|---|---|---|
+| [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) | dessine la carte | [BSD 3-Clause](https://github.com/maplibre/maplibre-gl-js/blob/v6.23.1/LICENSE.txt), © MapLibre contributors |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | tracé et noms des rues (`back/api/missions.geojson`, copié dans ce dépôt) et données du fond de carte | ODbL 1.0, © les contributeurs d'OpenStreetMap |
+| [OpenFreeMap](https://openfreemap.org/) et [OpenMapTiles](https://openmaptiles.org/) | tuiles et lettres du fond de carte, chargées à l'affichage | service libre ; schéma © OpenMapTiles (CC BY 4.0) |
+
+## Polices
+
+[Barlow et Barlow Semi Condensed](https://github.com/jpt/barlow), © 2017 The Barlow Project Authors, sont
+copiées dans `front/fonts/` sous la [licence SIL Open Font 1.1](front/fonts/OFL.txt).
 
 ## Serveur
 
