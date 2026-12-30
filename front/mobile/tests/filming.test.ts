@@ -9,8 +9,10 @@ import {
   type FilmingSession,
   MAX_TAKE_MS,
   SHORT_EXPOSURE_NS,
+  WARNING_MS,
   TURN_MAX_MS,
 } from "../src/logic/filming.ts";
+import { nextTake, toFilm } from "../src/logic/format.ts";
 import { createMissions } from "../src/logic/missions.ts";
 import { createStore } from "../src/logic/store.ts";
 import { fakeCamera, fakeFiles, fakeServer, fakeSplitter, fakeStorage, RUE_A, SERVER } from "./fakes.ts";
@@ -40,7 +42,7 @@ async function reserved(t: TestContext) {
   await missions.reserve(RUE_A);
   const camera = fakeCamera(files);
   const splitter = fakeSplitter(files);
-  const deps = { missionId: RUE_A, camera, splitter, files, store };
+  const deps = { missionId: RUE_A, direction: "out" as const, camera, splitter, files, store };
   const session = createFilming(deps);
   camera.onFinished = session.finished;
   /** Passe le tour du départ, marche, puis s'arrête sans le tour de l'arrivée. */
@@ -292,6 +294,82 @@ test("sans position, la vidéo est gardée sans latitude ni longitude", async (t
   await walk(30_000);
   assert.equal(camera.options !== null, true);
   assert.equal("latitude" in store.find(RUE_A)!.recordings[0], false);
+});
+
+test("après l'aller, le retour : gardé à part, et la rue n'est plus à filmer", async (t) => {
+  const { store, files, deps, camera, session, walk, kept } = await reserved(t);
+  const mission = () => store.find(RUE_A)!;
+  assert.equal(nextTake(mission()), "out");
+  await session.record(NONE, null);
+  await walk(30_000);
+  assert.equal(nextTake(mission()), "back");
+  assert.equal(toFilm(store.get().held), 1, "toujours à finir");
+
+  const back = createFilming({ ...deps, direction: "back" });
+  camera.onFinished = back.finished;
+  await back.record(NONE, null);
+  await walk(50_000, back);
+
+  assert.equal(nextTake(mission()), null);
+  assert.equal(toFilm(store.get().held), 0);
+  assert.deepEqual(kept().map((r) => [r.direction, r.position, r.durationMs]), [
+    ["out", 0, 30_000],
+    ["back", 0, 50_000],
+  ]);
+  assert.match(kept()[1].file, /^retour-/);
+  assert.deepEqual([...files.present].sort(), kept().map((r) => `${RUE_A}/${r.file}`).sort());
+
+  // Refaire le retour ne touche pas à l'aller.
+  const again = createFilming({ ...deps, direction: "back" });
+  camera.onFinished = again.finished;
+  await again.record(NONE, null);
+  await walk(25_000, again);
+  assert.deepEqual(kept().map((r) => [r.direction, r.durationMs]), [["out", 30_000], ["back", 25_000]]);
+  assert.equal(files.present.size, 2);
+});
+
+test("limite de 3 minutes : annonce 2 minutes avant, puis arrêt et vidéo gardée", async (t) => {
+  const { files, splitter, deps, camera, kept } = await reserved(t);
+  const session = createFilming({ ...deps, maxTakeMs: 180_000 });
+  camera.onFinished = session.finished;
+  const isNear = () => {
+    const state = session.get();
+    return state.phase === "recording" && state.isNearLimit;
+  };
+  splitter.durationMs = 180_200;
+  await session.record(NONE, null);
+  assert.equal(camera.options!.maxDurationMs, 180_000);
+  await session.endTurn();
+  t.mock.timers.tick(180_000 - WARNING_MS - 1);
+  assert.equal(isNear(), false);
+  t.mock.timers.tick(1);
+  assert.equal(isNear(), true);
+
+  await new Promise<void>((done) => {
+    session.subscribe(() => session.get().phase === "saved" && done());
+    t.mock.timers.tick(WARNING_MS + 200);
+  });
+
+  const saved = session.get();
+  assert.equal(saved.phase === "saved" && saved.reason, "limit");
+  assert.deepEqual(kept().map((r) => r.durationMs), [40_000, 40_000, 40_000, 40_000, 20_200]);
+  assert.equal(files.present.size, 5);
+});
+
+test("l'annonce de la limite reste pendant le tour de l'arrivée, et un arrêt avant ne l'est pas", async (t) => {
+  const { deps, camera } = await reserved(t);
+  const session = createFilming({ ...deps, maxTakeMs: 180_000 });
+  camera.onFinished = session.finished;
+  await session.record(NONE, null);
+  await session.endTurn();
+  t.mock.timers.tick(70_000);
+  session.finish();
+  const turning = session.get();
+  assert.equal(turning.phase === "recording" && turning.isNearLimit, true);
+  await session.stop();
+  const saved = session.get();
+  assert.equal(saved.phase, "saved");
+  assert.equal(saved.phase === "saved" && saved.reason, "stopped");
 });
 
 test("la pose reste dans les bornes de la caméra", () => {

@@ -4,6 +4,7 @@ const PATHS = {
   back: "M19 12H5M11 6l-6 6 6 6",
   up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
+  turn: "M7 20V9a4.5 4.5 0 0 1 9 0v8M12 13.5l4 4 4-4",
   lock: "M8 11V8a4 4 0 0 1 8 0v3M6 11h12v9H6z",
   fullscreen: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
   alert: "M12 3.5L2.5 20h19L12 3.5zM12 10v4.5M12 17.2v.1",

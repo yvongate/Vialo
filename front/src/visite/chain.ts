@@ -16,6 +16,7 @@ export class Chain<Scene> {
   private readonly load: (index: number) => Promise<Scene>;
   private readonly drop: (scene: Scene) => void;
   private pending: number | null = null;
+  private loading: Promise<void> = Promise.resolve();
   private broken: number | null = null;
   /** Le morceau où le visiteur veut aller et qui n'est pas là. */
   private awaited: number | null = null;
@@ -26,11 +27,13 @@ export class Chain<Scene> {
     first: Scene,
     load: (index: number) => Promise<Scene>,
     drop: (scene: Scene) => void,
+    shown = 0,
   ) {
     this.lengths = lengths;
     for (const length of lengths) this.starts.push(this.starts[this.starts.length - 1] + length);
     this.length = this.starts[lengths.length];
-    this.scenes.set(0, first);
+    this.shown = shown;
+    this.scenes.set(shown, first);
     this.load = load;
     this.drop = drop;
   }
@@ -48,6 +51,13 @@ export class Chain<Scene> {
   seek(walker: Walker, position: number): void {
     walker.go(position);
     if (this.at(walker.target) !== this.shown) walker.current = walker.target;
+  }
+
+  /** Ne garde que la scène montrée, une fois le chargement en cours fini. */
+  async release(): Promise<void> {
+    await this.loading;
+    this.mustStop = false;
+    this.dropOthers();
   }
 
   /** À chaque image : change de morceau quand il faut, et prépare la voisine. */
@@ -107,12 +117,8 @@ export class Chain<Scene> {
     this.pending = index;
     if (this.broken === index) this.broken = null;
     // La place est libérée avant : jamais plus de deux scènes en mémoire.
-    for (const [other, old] of this.scenes) {
-      if (other === this.shown) continue;
-      this.scenes.delete(other);
-      this.drop(old);
-    }
-    this.load(index).then(
+    this.dropOthers();
+    this.loading = this.load(index).then(
       (scene) => {
         this.pending = null;
         this.scenes.set(index, scene);
@@ -125,5 +131,13 @@ export class Chain<Scene> {
         this.mustStop = this.awaited === index;
       },
     );
+  }
+
+  private dropOthers(): void {
+    for (const [other, old] of this.scenes) {
+      if (other === this.shown) continue;
+      this.scenes.delete(other);
+      this.drop(old);
+    }
   }
 }

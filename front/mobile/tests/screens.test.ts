@@ -10,7 +10,7 @@ import type { HeldMission } from "../src/logic/types.ts";
 import { fakeStorage } from "./fakes.ts";
 
 test("le retour ferme l'écran du dessus, puis revient à la carte, puis quitte", () => {
-  const camera = openOver(showTab("missions"), { name: "camera", missionId: "x" });
+  const camera = openOver(showTab("missions"), { name: "camera", missionId: "x", direction: "back" });
   assert.deepEqual(back(camera, "http://pc:8000"), showTab("missions"));
   assert.deepEqual(back(showTab("missions"), "http://pc:8000"), START);
   assert.equal(back(START, "http://pc:8000"), null);
@@ -24,8 +24,13 @@ test("premier lancement : l'adresse d'abord ; ensuite, la carte", () => {
 
 test("la pastille compte les rues à filmer", () => {
   const mission = (recordings: HeldMission["recordings"]) => ({ recordings }) as HeldMission;
-  const filmed = { direction: "out", position: 0 } as HeldMission["recordings"][number];
-  assert.equal(toFilm([mission([]), mission([filmed]), mission([])]), 2);
+  const filmed = (direction: "out" | "back") =>
+    ({ direction, position: 0 }) as HeldMission["recordings"][number];
+  assert.equal(
+    toFilm([mission([]), mission([filmed("out")]), mission([filmed("out"), filmed("back")])]),
+    2,
+    "à filmer ou à finir",
+  );
   assert.equal(clock(58_900), "0:58");
   assert.equal(clock(61_000), "1:01");
 });

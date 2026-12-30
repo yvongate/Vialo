@@ -2,10 +2,14 @@
  * le téléphone peut effacer. Le protocole tus lui-même est dans le module Kotlin, remplacé dans les
  * tests.
  *
+ * Rien ne part avant que l'aller et le retour soient filmés : le serveur attend le nombre total
+ * de morceaux de la rue.
+ *
  * Une vidéo ne s'efface que lorsque le serveur liste son morceau parmi ceux de l'essai : la fin d'un
  * envoi ne suffit pas. */
 import { type Api, ApiError, type Essay, Unreachable } from "./api.ts";
 import type { VideoFiles } from "./filming.ts";
+import { nextTake } from "./format.ts";
 import type { Store } from "./store.ts";
 import type { EssayState, HeldMission, Recording, Upload } from "./types.ts";
 
@@ -217,8 +221,9 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
     if (!server) return;
     setLive({ ...live, active: new Set(await uploader.active()) });
 
-    for (const { missionId, reservationId, recordings } of held) {
-      if (recordings.length === 0) continue;
+    for (const filmed of held) {
+      const { missionId, reservationId } = filmed;
+      if (nextTake(filmed)) continue;
       const essay = await ask(reservationId);
       // La rue a pu être abandonnée pendant la demande.
       if (essay === null || store.find(missionId)?.reservationId !== reservationId) continue;

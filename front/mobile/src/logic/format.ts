@@ -1,5 +1,5 @@
 /** Durées, tailles et comptes affichés à l'écran. */
-import type { HeldMission, Recording } from "./types.ts";
+import type { Direction, HeldMission } from "./types.ts";
 
 /** `58000` donne `0:58`. */
 export function clock(ms: number): string {
@@ -12,8 +12,11 @@ export const megabytes = (bytes: number) => Math.max(1, Math.round(bytes / 1_000
 /** Un sens à un mètre par seconde. */
 export const walkMinutes = (lengthM: number) => Math.max(1, Math.round(lengthM / 60));
 
-export const outward = (mission: HeldMission): Recording | undefined =>
-  mission.recordings.find((recording) => recording.direction === "out" && recording.position === 0);
+/** Le sens qui reste à filmer : l'aller, puis le retour. `null` : la rue est filmée des deux côtés,
+ * et ses vidéos peuvent partir. */
+export const nextTake = ({ recordings }: HeldMission): Direction | null =>
+  (["out", "back"] as const).find((direction) => !recordings.some((r) => r.direction === direction)) ??
+  null;
 
 /** La durée filmée, tous morceaux réunis. */
 export const videoDuration = (mission: HeldMission) =>
@@ -24,4 +27,4 @@ export const videoBytes = (mission: HeldMission) =>
   mission.recordings.reduce((total, recording) => total + recording.sizeBytes, 0);
 
 /** La pastille de « Mes missions » : les rues à filmer ou à finir. */
-export const toFilm = (held: HeldMission[]) => held.filter((mission) => !outward(mission)).length;
+export const toFilm = (held: HeldMission[]) => held.filter((mission) => nextTake(mission)).length;

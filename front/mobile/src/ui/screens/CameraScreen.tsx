@@ -1,15 +1,17 @@
-/** La caméra : filmer l'aller d'une rue réservée, sans le serveur (E02-REQ-04 à 07), avec un tour
- * sur soi au départ et à l'arrivée (E05-REQ-11). */
+/** La caméra : filmer l'aller puis le retour d'une rue réservée, sans le serveur (E02-REQ-04 à 07,
+ * E05-REQ-07), avec un tour sur soi au départ et à l'arrivée (E05-REQ-11) et la limite de durée
+ * annoncée (E05-REQ-12). */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Linking, PermissionsAndroid, StyleSheet, View } from "react-native";
+import { AppState, Linking, PermissionsAndroid, StatusBar, StyleSheet, View } from "react-native";
 
 import { type CameraHandle, CameraView, getCapabilities, splitter } from "../../../modules/vialo-camera/index.ts";
 import { type Capabilities, createFilming, type Filming, type Metering } from "../../logic/filming.ts";
-import { clock, megabytes } from "../../logic/format.ts";
-import type { HeldMission } from "../../logic/types.ts";
+import { clock, megabytes, nextTake, videoBytes, videoDuration } from "../../logic/format.ts";
+import type { Direction, HeldMission } from "../../logic/types.ts";
 import { videoFiles } from "../../platform/files.ts";
 import { usePlace } from "../../platform/location.ts";
 import { Button } from "../components/Button.tsx";
+import { CrossingArt } from "../components/CrossingArt.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { IconButton } from "../components/IconButton.tsx";
@@ -26,16 +28,24 @@ const dark = palettes.immersive;
 
 export interface CameraScreenProps {
   missionId: string;
+  /** Le sens à filmer en ouvrant la caméra. */
+  direction: Direction;
   onClose: () => void;
 }
 
-export function CameraScreen({ missionId, onClose }: CameraScreenProps) {
+export function CameraScreen({ missionId, direction, onClose }: CameraScreenProps) {
   const mission = useStored().held.find((held) => held.missionId === missionId);
-  // Une nouvelle session après un échec : la caméra repart de zéro.
-  const [attempt, setAttempt] = useState(0);
+  // Une nouvelle session après un échec ou pour l'autre sens : la caméra repart de zéro.
+  const [take, setTake] = useState({ direction, attempt: 0 });
   if (!mission) return null;
   return (
-    <Shooting key={attempt} mission={mission} onClose={onClose} onRestart={() => setAttempt(attempt + 1)} />
+    <Shooting
+      key={take.attempt}
+      mission={mission}
+      direction={take.direction}
+      onClose={onClose}
+      onTake={(next) => setTake({ direction: next, attempt: take.attempt + 1 })}
+    />
   );
 }
 
@@ -57,12 +67,18 @@ function useCameraPermission() {
 
 interface ShootingProps {
   mission: HeldMission;
+  direction: Direction;
   onClose: () => void;
-  onRestart: () => void;
+  /** Filmer ce sens, ou le refaire. */
+  onTake: (direction: Direction) => void;
 }
 
-function Shooting({ mission, onClose, onRestart }: ShootingProps) {
+function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
   const { t, store, uploads, insets, onBack } = useUi();
+  const text = t.take[direction];
+  const onRestart = () => onTake(direction);
+  /** La vidéo arrêtée à la limite est gardée : la personne l'a vu. */
+  const [isKept, setKept] = useState(false);
   const view = useRef<CameraHandle>(null);
   const metering = useRef<Metering | null>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null | undefined>(undefined);
@@ -79,6 +95,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
     () =>
       createFilming({
         missionId: mission.missionId,
+        direction,
         files: videoFiles,
         splitter,
         store,
@@ -88,7 +105,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
           stop: () => view.current!.stop(),
         },
       }),
-    [mission.missionId, store, place],
+    [mission.missionId, direction, store, place],
   );
   const filming = useSyncExternalStore(session.subscribe, session.get);
 
@@ -112,7 +129,22 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
     <IconButton name="close" label={t.close} color={dark.text} background={dark.bg} onPress={onClose} />
   );
 
-  if (filming.phase === "saved") return <Saved mission={mission} filming={filming} onClose={onClose} />;
+  if (filming.phase === "saved") {
+    const next = nextTake(mission);
+    if (filming.reason === "limit" && !isKept) {
+      return (
+        <LimitReached
+          mission={mission}
+          direction={direction}
+          keepLabel={next ? t.keepAndReturn : t.keepTake}
+          onKeep={() => (next ? onTake(next) : setKept(true))}
+          onRedo={onRestart}
+        />
+      );
+    }
+    if (next) return <Crossing filming={filming} onFilm={() => onTake(next)} onClose={onClose} />;
+    return <Saved mission={mission} filming={filming} onClose={onClose} />;
+  }
 
   const { phase } = filming;
   if (permission === "denied" || isBroken || phase === "failed" || phase === "tooShort" || phase === "uncut") {
@@ -122,7 +154,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
         : isBroken
           ? [t.brokenTitle, t.brokenBody, t.restart, onRestart]
           : phase === "tooShort"
-            ? [t.tooShortTitle, t.tooShortBody, t.restart, onRestart]
+            ? [t.tooShortTitle, text.tooShortBody, t.restart, onRestart]
             : phase === "uncut"
               ? [t.uncutTitle, t.uncutBody, t.retry, () => void session.retry()]
               : [t.failedTitle, t.failedBody, t.restart, onRestart];
@@ -148,6 +180,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
   const isRecording = filming.phase === "recording" || filming.phase === "saving";
   const turn = filming.phase === "recording" ? filming.turn : null;
   const degrees = filming.phase === "recording" ? filming.degrees : null;
+  const isNearLimit = filming.phase === "recording" && filming.isNearLimit;
   return (
     <View style={styles.fill}>
       {permission === "granted" && (
@@ -168,7 +201,15 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
       )}
 
       <View style={[styles.top, { paddingTop: insets.top + space[3] }]}>
-        <Plate name={mission.name} />
+        {isNearLimit ? (
+          <View style={styles.warning} accessible accessibilityLiveRegion="assertive">
+            <Txt variant="action" style={styles.warningText}>
+              {t.nearLimit}
+            </Txt>
+          </View>
+        ) : (
+          <Plate name={mission.name} />
+        )}
         {filming.phase === "recording" && <Timer startedAt={filming.startedAt} />}
         {/* Pas de fermeture pendant que la caméra démarre ou écrit. */}
         {filming.phase === "ready" && close}
@@ -178,7 +219,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
         {degrees !== null && <TurnRing degrees={degrees} />}
         <View style={[styles.panel, { paddingBottom: insets.bottom + space[6] }]}>
           <Txt variant="subtitle" style={styles.white} accessibilityRole="header" accessibilityLiveRegion="polite">
-            {turn ? t.turnTitle : isRecording ? t.cameraWalkTitle : t.cameraStartTitle}
+            {turn ? t.turnTitle : isNearLimit ? text.finishTitle : isRecording ? text.walkTitle : text.startTitle}
           </Txt>
           {turn ? (
             <>
@@ -210,7 +251,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
               <Trace line={mission.line} height={80} variant="rail" colors={dark} />
               {isRecording && (
                 <Txt variant="detail" style={styles.dim}>
-                  {t.cameraOut}
+                  {text.side}
                 </Txt>
               )}
               {filming.phase === "saving" && (
@@ -219,7 +260,7 @@ function Shooting({ mission, onClose, onRestart }: ShootingProps) {
                 </Txt>
               )}
               <RecordButton
-                label={isRecording ? t.cameraStop : t.filmOut}
+                label={isRecording ? text.stop : text.film}
                 isRecording={isRecording}
                 isDisabled={
                   !isOpen ||
@@ -258,22 +299,101 @@ function Timer({ startedAt }: { startedAt: number }) {
   );
 }
 
+/** La barre du téléphone, sur les écrans clairs qui suivent la caméra. */
+function LightStatusBar() {
+  const { scheme } = useUi();
+  return <StatusBar barStyle={scheme === "dark" ? "light-content" : "dark-content"} />;
+}
+
+type SavedFilming = Extract<Filming, { phase: "saved" }>;
+
+interface LimitReachedProps {
+  mission: HeldMission;
+  direction: Direction;
+  keepLabel: string;
+  onKeep: () => void;
+  onRedo: () => void;
+}
+
+/** La limite a arrêté la caméra : continuer, ou refaire ce sens (E05-REQ-12). */
+function LimitReached({ mission, direction, keepLabel, onKeep, onRedo }: LimitReachedProps) {
+  const { t, colors } = useUi();
+  const text = t.take[direction];
+  return (
+    <Screen
+      footer={
+        <>
+          <Button label={keepLabel} variant="film" icon="video" onPress={onKeep} />
+          <Button label={text.refilm} variant="ghost" onPress={onRedo} />
+        </>
+      }
+    >
+      <LightStatusBar />
+      <Txt variant="title" accessibilityRole="header" accessibilityLiveRegion="polite">
+        {t.limitTitle}
+      </Txt>
+      <Txt variant="detail" tone="textDim">
+        {text.limitBody}
+      </Txt>
+      <View style={[styles.art, { backgroundColor: colors.surface }]}>
+        <Trace line={mission.line} height={104} variant="mine" background={colors.surface} />
+      </View>
+    </Screen>
+  );
+}
+
+interface CrossingProps {
+  filming: SavedFilming;
+  onFilm: () => void;
+  onClose: () => void;
+}
+
+/** L'aller est gardé : traverser, puis filmer le retour (E05-REQ-07). */
+function Crossing({ filming, onFilm, onClose }: CrossingProps) {
+  const { t } = useUi();
+  const reason = t.savedReason[filming.reason];
+  const body = t.crossBody(clock(filming.durationMs));
+  return (
+    <Screen
+      footer={
+        <>
+          <Button label={t.take.back.film} variant="film" icon="video" onPress={onFilm} />
+          <Button label={t.crossPause} variant="ghost" onPress={onClose} />
+          <Txt variant="detail" tone="textFaint">
+            {t.crossNote}
+          </Txt>
+        </>
+      }
+    >
+      <LightStatusBar />
+      <Txt variant="title" accessibilityRole="header" accessibilityLiveRegion="polite">
+        {t.crossTitle}
+      </Txt>
+      <Txt variant="detail" tone="textDim">
+        {reason ? `${reason} ${body}` : body}
+      </Txt>
+      <CrossingArt />
+    </Screen>
+  );
+}
+
 interface SavedProps {
   mission: HeldMission;
-  filming: Extract<Filming, { phase: "saved" }>;
+  filming: SavedFilming;
   onClose: () => void;
 }
 
 function Saved({ mission, filming, onClose }: SavedProps) {
   const { t, colors } = useUi();
   const reason = t.savedReason[filming.reason];
-  const body = t.savedBody(clock(filming.durationMs), megabytes(filming.sizeBytes));
+  const body = t.savedBody(clock(videoDuration(mission)), megabytes(videoBytes(mission)));
   return (
     <Screen footer={<Button label={t.seeMissions} onPress={onClose} />}>
+      <LightStatusBar />
       <EmptyState
         art={
           <View style={[styles.art, { backgroundColor: colors.successSoft }]}>
-            <Trace line={mission.line} height={140} variant="filmed" />
+            <Trace line={mission.line} height={140} variant="mine" isDouble background={colors.successSoft} />
           </View>
         }
         title={t.savedTitle(mission.name)}
@@ -306,6 +426,14 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: dark.record },
+  warning: {
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: space[4],
+    borderRadius: radius.control,
+    backgroundColor: dark.accent,
+  },
+  warningText: { color: dark.accentText },
   bottom: { position: "absolute", left: 0, right: 0, bottom: 0 },
   figures: { flexDirection: "row", alignItems: "baseline", gap: space[3] },
   panel: {

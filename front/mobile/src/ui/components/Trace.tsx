@@ -33,6 +33,8 @@ export interface TraceProps {
   isCut?: boolean;
   /** Le fond sous le trait, pour le creux et la brèche. */
   background?: string;
+  /** Deux voies : la rue filmée des deux côtés. */
+  isDouble?: boolean;
   /** Les bouts A et B ; une petite vignette n'en a pas. */
   hasEnds?: boolean;
   /** Couleurs imposées : la caméra est sombre dans les deux thèmes. */
@@ -53,7 +55,7 @@ export function ToFilmTrace() {
 }
 
 export function Trace(props: TraceProps) {
-  const { line, height, variant, progress, isCut, hasEnds = true, colors: imposed } = props;
+  const { line, height, variant, progress, isCut, isDouble, hasEnds = true, colors: imposed } = props;
   const ui = useUi();
   const colors = imposed ?? ui.colors;
   const [width, setWidth] = useState(0);
@@ -70,12 +72,13 @@ export function Trace(props: TraceProps) {
     refused: colors.accentLine,
   }[variant];
   const ink = ui.scheme === "dark" ? palettes.dark.text : palettes.light.text;
+  const lanes = isDouble ? [-7, 7].map((shift) => points.map(([x, y]): Point => [x, y + shift])) : [points];
 
   return (
     <View style={{ height, alignSelf: "stretch" }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      {variant === "mine" && <Strokes lines={[points]} color={ink} thickness={thick + (hasEnds ? 6 : 3)} />}
+      {variant === "mine" && <Strokes lines={lanes} color={ink} thickness={thick + (hasEnds ? 6 : 3)} />}
       <Strokes
-        lines={[points]}
+        lines={lanes}
         color={color}
         thickness={variant === "computing" ? thick + 2 : thick}
         dash={variant === "refused" ? [thick, thick + 4] : undefined}

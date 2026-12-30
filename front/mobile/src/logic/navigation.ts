@@ -1,10 +1,11 @@
 /** Trois onglets, et au plus un écran par-dessus. Aucune bibliothèque de navigation. */
+import type { Direction } from "./types.ts";
 
 export type Tab = "map" | "missions" | "account";
 
 export type Over =
   | { name: "address" }
-  | { name: "camera"; missionId: string }
+  | { name: "camera"; missionId: string; direction: Direction }
   | { name: "tracking"; missionId: string };
 
 export interface Route {

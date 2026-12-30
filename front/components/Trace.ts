@@ -15,7 +15,8 @@ function shape<K extends keyof SVGElementTagNameMap>(tag: K, attributes: Record<
   return element;
 }
 
-/** Le trait de rue, de A à B : un rail gris, et la partie faite en couleur (DESIGN.md). */
+/** Le trait de rue, de A à B : un rail gris, et la partie faite en couleur (DESIGN.md). A reste à
+ * gauche et B à droite dans les deux sens de la marche. */
 export function Trace({ isBroken = false }: TraceProps = {}) {
   const element = shape("svg", { viewBox: "0 0 340 48", class: "trace", "aria-hidden": "true" });
   const rails = isBroken ? BROKEN : WHOLE;
@@ -32,10 +33,12 @@ export function Trace({ isBroken = false }: TraceProps = {}) {
   }
   return {
     element,
-    /** De 0, au point A, à 1, au point B. */
-    fill(progress: number): void {
+    /** De 0, au départ, à 1, à l'arrivée ; `isFromEnd` : on est parti de B. */
+    fill(progress: number, isFromEnd = false): void {
+      const length = Math.min(progress, 1);
       done.style.display = progress > 0 ? "" : "none";
-      done.style.strokeDasharray = `${Math.min(progress, 1)} 2`;
+      done.style.strokeDasharray = `${length} 2`;
+      done.style.strokeDashoffset = isFromEnd ? String(length - 1) : "0";
     },
   };
 }

@@ -7,13 +7,14 @@ import { createApi } from "../src/logic/api.ts";
 import { createMissions } from "../src/logic/missions.ts";
 import { createStore } from "../src/logic/store.ts";
 import { trackedMissions } from "../src/logic/tracking.ts";
-import type { Recording } from "../src/logic/types.ts";
+import type { Direction, Recording } from "../src/logic/types.ts";
 import { createUploads, type UploadEvent, type UploadJob, type Uploads } from "../src/logic/uploads.ts";
 import { fakeFiles, fakeServer, fakeStorage, RUE_A, RUE_B, SERVER } from "./fakes.ts";
 
 const SIZE = 40_000_000;
 const ESSAY = `essai-${RUE_A}`;
 const KEY = `${RUE_A}/aller-1.mp4`;
+const BACK = `${RUE_A}/retour-1.mp4`;
 
 /** La file du module Kotlin, et les envois que le serveur garde. */
 function fakeUploader(server: ReturnType<typeof fakeServer>) {
@@ -73,18 +74,23 @@ function receive(server: ReturnType<typeof fakeServer>, job: UploadJob) {
   if (essay.captures.length >= Number(job.metadata.segment_count)) essay.state = "computing";
 }
 
-const recording = (position: number, place = true): Recording => ({
-  direction: "out",
-  position,
-  file: `aller-${position + 1}.mp4`,
-  gyroFile: `aller-${position + 1}.gyro.csv`,
-  durationMs: 40_000,
-  sizeBytes: SIZE,
-  recordedAt: "2026-12-30T10:00:00.000Z",
-  ...(place && { latitude: 5.294, longitude: -3.95 }),
-});
+const recording = (direction: Direction, position: number): Recording => {
+  const stem = `${direction === "out" ? "aller" : "retour"}-${position + 1}`;
+  return {
+    direction,
+    position,
+    file: `${stem}.mp4`,
+    gyroFile: `${stem}.gyro.csv`,
+    durationMs: 40_000,
+    sizeBytes: SIZE,
+    recordedAt: "2026-12-30T10:00:00.000Z",
+    latitude: 5.294,
+    longitude: -3.95,
+  };
+};
 
-async function filmed({ pieces = 1, storage = fakeStorage(), server = fakeServer() } = {}) {
+/** Une rue réservée et filmée : autant de morceaux à l'aller et au retour. */
+async function filmed({ pieces = 1, back = pieces, storage = fakeStorage(), server = fakeServer() } = {}) {
   const store = createStore(storage);
   store.setServer(SERVER);
   const files = fakeFiles();
@@ -94,15 +100,19 @@ async function filmed({ pieces = 1, storage = fakeStorage(), server = fakeServer
   uploader.connect(uploads);
   const missions = createMissions(store, api, files, uploads);
   await missions.reserve(RUE_A);
-  const videos = Array.from({ length: pieces }, (_, position) => recording(position));
-  store.setTake(RUE_A, "out", videos);
-  for (const video of videos) {
-    files.present.add(`${RUE_A}/${video.file}`);
-    files.present.add(`${RUE_A}/${video.gyroFile}`);
-  }
+  const film = (direction: Direction, count: number) => {
+    const videos = Array.from({ length: count }, (_, position) => recording(direction, position));
+    store.setTake(RUE_A, direction, videos);
+    for (const video of videos) {
+      files.present.add(`${RUE_A}/${video.file}`);
+      files.present.add(`${RUE_A}/${video.gyroFile}`);
+    }
+  };
+  film("out", pieces);
+  film("back", back);
   const state = (isOnline = true) => trackedMissions(store.get(), uploads.live(), isOnline)[0];
   const saved = () => store.find(RUE_A)!.recordings[0];
-  return { server, storage, store, files, uploader, uploads, missions, state, saved };
+  return { server, storage, store, files, uploader, uploads, missions, state, saved, film };
 }
 
 test("le serveur répond : la vidéo part avec les champs du contrat, puis elle est effacée", async () => {
@@ -126,7 +136,7 @@ test("le serveur répond : la vidéo part avec les champs du contrat, puis elle 
     reservation_token: "jeton-1111",
     direction: "out",
     position: "0",
-    segment_count: "1",
+    segment_count: "2",
     filename: "aller-1.mp4",
     filetype: "video/mp4",
     latitude: "5.294",
@@ -134,14 +144,19 @@ test("le serveur répond : la vidéo part avec les champs du contrat, puis elle 
   });
   assert.equal(state().state, "sending");
   assert.equal(state().canRefilm, false);
-  assert.equal(files.present.size, 2, "gardée tant que la réception n'est pas complète");
+  assert.deepEqual(
+    [uploader.jobs[1].metadata.direction, uploader.jobs[1].metadata.filename],
+    ["back", "retour-1.mp4"],
+  );
+  assert.equal(files.present.size, 4, "gardées tant que la réception n'est pas complète");
 
   await uploader.run();
+  await uploader.run(BACK);
 
   assert.equal(files.present.size, 0);
   assert.equal(store.find(RUE_A), undefined, "la rue n'est plus à filmer");
   assert.deepEqual(state().state, "computing");
-  assert.equal(state().totalBytes, SIZE);
+  assert.equal(state().totalBytes, 2 * SIZE);
 });
 
 test("coupure : la vidéo reste, et l'envoi reprend au même octet, sans rien renvoyer", async () => {
@@ -149,20 +164,21 @@ test("coupure : la vidéo reste, et l'envoi reprend au même octet, sans rien re
   await uploads.sync();
 
   await uploader.run(KEY, { upTo: 25_000_000 });
+  await uploader.run(BACK, { upTo: 0 }); // la coupure arrête aussi le retour
 
   assert.equal(state().state, "paused");
   assert.equal(state().sentBytes, 25_000_000);
-  assert.equal(files.present.size, 2);
-  assert.equal(uploader.jobs.length, 1, "pas de nouvel essai avant le prochain tour");
+  assert.equal(files.present.size, 4);
+  assert.equal(uploader.jobs.length, 2, "pas de nouvel essai avant le prochain tour");
   const url = saved().upload!.url;
   assert.equal(url, `${SERVER}/api/files/envoi-1`);
 
   await uploads.sync();
-  assert.equal(uploader.jobs[1].url, url);
+  assert.equal(uploader.jobs[2].url, url);
   await uploader.run();
 
   assert.equal(uploader.bytes, SIZE, "aucun octet envoyé deux fois");
-  assert.equal(files.present.size, 0);
+  assert.equal(files.present.size, 2, "le retour attend son tour");
 });
 
 test("l'état de l'envoi survit à un redémarrage de l'application", async () => {
@@ -186,8 +202,9 @@ test("le serveur a changé d'adresse : seul le chemin de l'envoi est repris", as
   store.setServer(server.address);
   await uploads.sync();
 
-  assert.equal(uploader.jobs.at(-1)!.url, "http://10.0.0.7:8000/api/files/envoi-1");
-  assert.equal(uploader.jobs.at(-1)!.endpoint, "http://10.0.0.7:8000/api/files");
+  const again = uploader.jobs.findLast((job) => job.key === KEY)!;
+  assert.equal(again.url, "http://10.0.0.7:8000/api/files/envoi-1");
+  assert.equal(again.endpoint, "http://10.0.0.7:8000/api/files");
 });
 
 test("envoi terminé mais non reçu : la vidéo reste, l'envoi est recréé au tour suivant", async () => {
@@ -196,12 +213,12 @@ test("envoi terminé mais non reçu : la vidéo reste, l'envoi est recréé au t
 
   await uploader.run(KEY, { isReceived: false });
 
-  assert.equal(files.present.size, 2);
+  assert.equal(files.present.size, 4);
   assert.equal(saved().upload!.url, null);
-  assert.equal(uploader.jobs.length, 1);
-  await uploads.sync();
   assert.equal(uploader.jobs.length, 2);
-  assert.equal(uploader.jobs[1].url, null);
+  await uploads.sync();
+  assert.equal(uploader.jobs.length, 3);
+  assert.deepEqual([uploader.jobs[2].key, uploader.jobs[2].url], [KEY, null]);
 });
 
 test("le serveur ne connaît plus l'envoi : il est recréé aussitôt", async () => {
@@ -213,9 +230,10 @@ test("le serveur ne connaît plus l'envoi : il est recréé aussitôt", async ()
 
   await uploader.run();
 
-  assert.equal(uploader.jobs.length, 3);
-  assert.equal(uploader.jobs[2].url, null);
+  assert.equal(uploader.jobs.length, 4);
+  assert.deepEqual([uploader.jobs[3].key, uploader.jobs[3].url], [KEY, null]);
   await uploader.run();
+  await uploader.run(BACK);
   assert.equal(files.present.size, 0);
 });
 
@@ -229,8 +247,9 @@ test("envoi inconnu parce que déjà reçu : rien n'est renvoyé, la vidéo est 
 
   await uploader.run();
 
-  assert.equal(uploader.jobs.length, 2);
-  assert.equal(files.present.size, 0);
+  assert.equal(uploader.jobs.length, 3, "rien n'est recréé pour l'aller");
+  assert.equal(files.present.size, 2);
+  await uploader.run(BACK);
   assert.equal(state().state, "computing");
 });
 
@@ -242,7 +261,7 @@ test("la réservation n'est plus reconnue : la vidéo reste dans le téléphone"
 
   assert.equal(uploader.jobs.length, 0);
   assert.equal(state().state, "lost");
-  assert.equal(files.present.size, 2);
+  assert.equal(files.present.size, 4);
 });
 
 test("une réponse qui n'est pas celle de Vialo n'efface rien", async () => {
@@ -252,15 +271,16 @@ test("une réponse qui n'est pas celle de Vialo n'efface rien", async () => {
 
   await uploads.sync();
 
-  assert.equal(files.present.size, 2);
+  assert.equal(files.present.size, 4);
   assert.equal(state().state, "sending");
-  assert.equal(uploader.jobs.length, 1);
+  assert.equal(uploader.jobs.length, 2);
 });
 
 test("vidéo refusée : la raison reste, et la rue peut être réservée à nouveau", async () => {
   const { server, store, files, uploader, uploads, missions, state } = await filmed();
   await uploads.sync();
   receive(server, uploader.jobs[0]);
+  receive(server, uploader.jobs[1]);
   Object.assign(server.essays.get(ESSAY)!, {
     state: "rejected",
     rejection: { code: "video_too_long", message: "Trop longue." },
@@ -281,6 +301,7 @@ test("en calcul, puis interrompue, puis faite", async () => {
   const { server, uploader, uploads, state } = await filmed();
   await uploads.sync();
   await uploader.run();
+  await uploader.run(BACK);
   const essay = server.essays.get(ESSAY)!;
 
   essay.captures[0].task_state = "failed";
@@ -300,22 +321,24 @@ test("en calcul, puis interrompue, puis faite", async () => {
 });
 
 test("plusieurs morceaux : la rue reste en envoi tant qu'il en manque", async () => {
-  const { store, files, uploader, uploads } = await filmed({ pieces: 2 });
+  const { store, files, uploader, uploads } = await filmed({ pieces: 2, back: 1 });
   await uploads.sync();
-  assert.deepEqual(uploader.jobs.map((job) => job.metadata.segment_count), ["2", "2"]);
+  assert.deepEqual(uploader.jobs.map((job) => job.metadata.segment_count), ["3", "3", "3"]);
 
   await uploader.run(KEY);
 
   assert.equal(store.find(RUE_A)!.recordings[0].upload!.isReceived, true);
   assert.equal(files.present.has(KEY), false);
-  assert.equal(files.present.size, 2);
+  assert.equal(files.present.size, 4);
   await uploader.run(`${RUE_A}/aller-2.mp4`);
+  assert.ok(store.find(RUE_A), "il manque le retour");
+  await uploader.run(BACK);
   assert.equal(store.find(RUE_A), undefined);
   assert.equal(files.present.size, 0);
 });
 
 test("un morceau refusé : les morceaux pas encore partis ne restent pas dans le téléphone", async () => {
-  const { server, store, files, uploader, uploads, state } = await filmed({ pieces: 3 });
+  const { server, store, files, uploader, uploads, state } = await filmed({ pieces: 2, back: 1 });
   await uploads.sync();
   receive(server, uploader.jobs[0]);
   Object.assign(server.essays.get(ESSAY)!, {
@@ -328,7 +351,7 @@ test("un morceau refusé : les morceaux pas encore partis ne restent pas dans le
   assert.equal(state().state, "rejected");
   assert.equal(store.find(RUE_A), undefined);
   assert.equal(files.present.size, 0);
-  assert.deepEqual(uploader.cancelled, [`${RUE_A}/aller-2.mp4`, `${RUE_A}/aller-3.mp4`]);
+  assert.deepEqual(uploader.cancelled, [`${RUE_A}/aller-2.mp4`, BACK]);
 });
 
 test("rien ne part de la rue que la caméra refilme", async () => {
@@ -338,7 +361,7 @@ test("rien ne part de la rue que la caméra refilme", async () => {
   assert.equal(uploader.jobs.length, 0);
   release();
   await uploads.sync();
-  assert.equal(uploader.jobs.length, 1);
+  assert.equal(uploader.jobs.length, 2);
 });
 
 test("application relancée pendant un envoi : il n'est pas remis en file", async () => {
@@ -346,7 +369,7 @@ test("application relancée pendant un envoi : il n'est pas remis en file", asyn
   await uploads.sync();
   await uploads.sync();
   await Promise.all([uploads.sync(), uploads.sync()]);
-  assert.equal(uploader.jobs.length, 1);
+  assert.equal(uploader.jobs.length, 2);
 });
 
 test("abandon pendant l'envoi : l'envoi s'arrête et la vidéo est effacée", async () => {
@@ -355,7 +378,7 @@ test("abandon pendant l'envoi : l'envoi s'arrête et la vidéo est effacée", as
 
   await missions.abandon(RUE_A);
 
-  assert.deepEqual(uploader.cancelled, [KEY]);
+  assert.deepEqual(uploader.cancelled, [KEY, BACK]);
   assert.equal(server.isFree(RUE_A), true);
   assert.equal(files.present.size, 0);
 });
@@ -364,6 +387,7 @@ test("abandon alors que la vidéo vient d'arriver : la rue est gardée et passe 
   const { server, store, uploader, uploads, missions, state } = await filmed();
   await uploads.sync();
   receive(server, uploader.jobs[0]);
+  receive(server, uploader.jobs[1]);
   server.missions.get(RUE_A)!.token = null; // le faux serveur répond alors 409
 
   await assert.rejects(missions.abandon(RUE_A));
@@ -371,6 +395,24 @@ test("abandon alors que la vidéo vient d'arriver : la rue est gardée et passe 
 
   await uploads.sync();
   assert.equal(state().state, "computing");
+});
+
+test("rien ne part avant que le retour soit filmé", async () => {
+  const { server, store, uploader, uploads, film } = await filmed({ back: 0 });
+  const calls = server.calls.length;
+
+  await uploads.sync();
+
+  assert.equal(uploader.jobs.length, 0);
+  assert.equal(server.calls.length, calls);
+  assert.deepEqual(trackedMissions(store.get(), uploads.live(), true), [], "la rue reste à finir");
+
+  film("back", 1);
+  await uploads.sync();
+  assert.deepEqual(
+    uploader.jobs.map((job) => [job.metadata.direction, job.metadata.segment_count]),
+    [["out", "2"], ["back", "2"]],
+  );
 });
 
 test("sans rue filmée, rien n'est demandé au serveur", async () => {

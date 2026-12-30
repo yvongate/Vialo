@@ -1,5 +1,5 @@
 /** L'état de chaque rue filmée par ce téléphone, tel que « Mes missions » le montre (E02-REQ-16). */
-import { videoBytes } from "./format.ts";
+import { nextTake, videoBytes } from "./format.ts";
 import type { HeldMission, Line, State } from "./types.ts";
 import { type Live, uploadKey } from "./uploads.ts";
 
@@ -55,10 +55,11 @@ function trackHeld(mission: HeldMission, live: Live, isOnline: boolean): Tracked
   };
 }
 
-/** Les rues filmées : celles qui sont encore dans le téléphone, puis celles parties au serveur. */
+/** Les rues filmées des deux côtés : celles encore dans le téléphone, puis celles parties au
+ * serveur. */
 export function trackedMissions(state: State, live: Live, isOnline: boolean): Tracked[] {
   const held = state.held
-    .filter((mission) => mission.recordings.length > 0)
+    .filter((mission) => !nextTake(mission))
     .map((mission) => trackHeld(mission, live, isOnline));
   const sent = state.sent.map(
     ({ missionId, name, line, state, rejection, sizeBytes }): Tracked => ({

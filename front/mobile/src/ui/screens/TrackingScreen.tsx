@@ -5,6 +5,7 @@ import { StyleSheet, View } from "react-native";
 
 import { megabytes } from "../../logic/format.ts";
 import { type Tracked, trackedMissions } from "../../logic/tracking.ts";
+import type { Direction } from "../../logic/types.ts";
 import { Banner } from "../components/Banner.tsx";
 import { Button } from "../components/Button.tsx";
 import { Icon } from "../components/Icon.tsx";
@@ -22,7 +23,7 @@ export interface TrackingScreenProps {
   missionId: string;
   onClose: () => void;
   onOpenMap: () => void;
-  onFilm: (missionId: string) => void;
+  onFilm: (missionId: string, direction: Direction) => void;
 }
 
 export function TrackingScreen({ missionId, onClose, onOpenMap, onFilm }: TrackingScreenProps) {
@@ -95,9 +96,16 @@ export function TrackingScreen({ missionId, onClose, onOpenMap, onFilm }: Tracki
         footer={
           <>
             {action}
-            {canRefilm && (
-              <Button label={t.refilmOut} icon="video" variant="ghost" onPress={() => onFilm(missionId)} />
-            )}
+            {canRefilm &&
+              (["out", "back"] as const).map((direction) => (
+                <Button
+                  key={direction}
+                  label={t.take[direction].refilm}
+                  icon="video"
+                  variant="ghost"
+                  onPress={() => onFilm(missionId, direction)}
+                />
+              ))}
             {isHeld && held && status === "online" && (
               <Button
                 label={t.abandon}

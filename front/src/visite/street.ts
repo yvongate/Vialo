@@ -1,0 +1,102 @@
+/** La rue dans ses deux sens (E05-REQ-08) : un seul marcheur, l'enchaînement du sens montré, et le
+ * demi-tour vers le même endroit de l'autre sens. */
+import type { Way } from "../common/api.ts";
+import { Chain, type PieceStatus } from "./chain.ts";
+import { Walker } from "./walk.ts";
+
+export type StreetStatus = PieceStatus | "turning" | "turnFailed";
+
+const total = (lengths: number[]) => lengths.reduce((sum, length) => sum + length, 0);
+
+/** Le morceau qui contient une position. */
+function pieceAt(lengths: number[], position: number): number {
+  let end = 0;
+  const index = lengths.findIndex((length) => (end += length) >= position);
+  return index === -1 ? lengths.length - 1 : index;
+}
+
+export class Street<Scene> {
+  way: Way = "out";
+  chain: Chain<Scene>;
+  readonly walker: Walker;
+  private readonly lengths: Record<Way, number[]>;
+  private readonly load: (way: Way, index: number) => Promise<Scene>;
+  private readonly drop: (scene: Scene) => void;
+  /** La place du visiteur, immobile pendant le demi-tour. */
+  private turningAt: number | null = null;
+  /** La place où un demi-tour a échoué : le dire tant que l'on n'en bouge pas. */
+  private failedAt: number | null = null;
+
+  /** `lengths` : la longueur de chaque morceau, dans l'ordre de la marche ; `back` est vide si le
+   * retour n'existe pas. `first` : la scène du premier morceau de l'aller. */
+  constructor(
+    lengths: Record<Way, number[]>,
+    first: Scene,
+    load: (way: Way, index: number) => Promise<Scene>,
+    drop: (scene: Scene) => void,
+  ) {
+    this.lengths = lengths;
+    this.load = load;
+    this.drop = drop;
+    this.chain = this.chainOf("out", first, 0);
+    this.walker = new Walker(this.chain.length);
+  }
+
+  get canTurn(): boolean {
+    return this.lengths.back.length > 0;
+  }
+
+  /** Aller à un endroit de la rue, de 0 au point A à 1 au point B. */
+  seek(along: number): void {
+    if (this.turningAt !== null) return;
+    const share = this.way === "out" ? along : 1 - along;
+    this.chain.seek(this.walker, share * this.chain.length);
+  }
+
+  /** À chaque image : change de morceau quand il faut. */
+  follow(): StreetStatus {
+    const { walker } = this;
+    if (this.turningAt !== null) {
+      walker.walking = 0;
+      walker.current = walker.target = this.turningAt;
+      return "turning";
+    }
+    if (this.failedAt !== null && walker.target !== this.failedAt) this.failedAt = null;
+    const status = this.chain.follow(walker);
+    return this.failedAt === null ? status : "turnFailed";
+  }
+
+  /** Repart dans l'autre sens, au même endroit d'après la part de trajet parcourue. La scène montrée
+   * le reste jusqu'à l'arrivée de la nouvelle. */
+  async turnAround(): Promise<void> {
+    if (this.turningAt !== null || !this.canTurn) return;
+    const { walker } = this;
+    const here = walker.current;
+    this.turningAt = here;
+    this.failedAt = null;
+    const way: Way = this.way === "out" ? "back" : "out";
+    const position = (1 - here / this.chain.length) * total(this.lengths[way]);
+    const index = pieceAt(this.lengths[way], position);
+    try {
+      // La voisine préparée s'en va avant : jamais plus de deux scènes en mémoire.
+      await this.chain.release();
+      const scene = await this.load(way, index);
+      this.drop(this.chain.scene);
+      this.chain = this.chainOf(way, scene, index);
+      this.way = way;
+      walker.length = this.chain.length;
+      walker.current = walker.target = position;
+      walker.yaw = walker.pitch = 0;
+    } catch (error) {
+      console.warn(error);
+      walker.current = walker.target = this.failedAt = here;
+    } finally {
+      this.turningAt = null;
+      walker.walking = 0;
+    }
+  }
+
+  private chainOf(way: Way, scene: Scene, index: number): Chain<Scene> {
+    return new Chain(this.lengths[way], scene, (i) => this.load(way, i), this.drop, index);
+  }
+}

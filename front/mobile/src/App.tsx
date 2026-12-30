@@ -10,6 +10,7 @@ import { toFilm } from "./logic/format.ts";
 import { createMissions } from "./logic/missions.ts";
 import { back, openOver, type Route, showTab, startRoute, type Tab } from "./logic/navigation.ts";
 import { createStore } from "./logic/store.ts";
+import type { Direction } from "./logic/types.ts";
 import { createUploads } from "./logic/uploads.ts";
 import { stateStorage, videoFiles } from "./platform/files.ts";
 import { TabBar } from "./ui/components/TabBar.tsx";
@@ -111,7 +112,8 @@ function Root() {
   const select = (next: Tab) => setRoute(showTab(next));
   const openAddress = () => setRoute(openOver(current.current, { name: "address" }));
   const closeOver = useCallback(() => setRoute({ ...current.current, over: null }), []);
-  const film = (missionId: string) => setRoute(openOver(current.current, { name: "camera", missionId }));
+  const film = (missionId: string, direction: Direction) =>
+    setRoute(openOver(current.current, { name: "camera", missionId, direction }));
   const isVisitShown = isVisiting && tab === "map" && !over;
   const isDarkBehind = scheme === "dark" || over?.name === "camera" || isVisitShown;
 
@@ -145,7 +147,7 @@ function Root() {
           <View style={[StyleSheet.absoluteFill, { backgroundColor: ui.colors.bg }]}>
             {over.name === "address" && <AddressScreen onDone={closeOver} />}
             {over.name === "camera" && (
-              <CameraScreen missionId={over.missionId} onClose={closeOver} />
+              <CameraScreen missionId={over.missionId} direction={over.direction} onClose={closeOver} />
             )}
             {over.name === "tracking" && (
               <TrackingScreen

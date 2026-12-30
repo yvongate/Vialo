@@ -1,14 +1,15 @@
 import { SparkRenderer as SplatRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { MathUtils, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { FloorArrow, LOWER_VIEW } from "./arrow";
+import type { Way } from "./common/api.ts";
 import { cameFromMap, mapUrl, sourceOf } from "./common/pages.ts";
 import { applyPreferences } from "./common/preferences.ts";
 import { TEXTS } from "./common/texts.ts";
 import { Route } from "./route";
-import { Chain } from "./visite/chain.ts";
 import { checked, failureOf, LoadError, readManifest, readScene, readStreet } from "./visite/load.ts";
 import { Screen } from "./visite/screen.ts";
-import { dragView, holdButton, STEP, Walker } from "./visite/walk.ts";
+import { Street } from "./visite/street.ts";
+import { dragView, holdButton, STEP } from "./visite/walk.ts";
 
 const EXTRA_WIDTH_DEG = 6; // un peu plus large que l'image filmée
 const MAX_ZOOM = 0.7; // sur un écran large, on rogne la hauteur jusqu'à 70 %
@@ -46,39 +47,47 @@ const screen = Screen(document.getElementById("ui")!, {
   canFullscreen: document.fullscreenEnabled && !("ReactNativeWebView" in window),
 });
 
-/** Où sont les scènes, de A à B : dans l'API, ou dans un dossier de ce PC. */
-async function findFolders(): Promise<string[]> {
-  if (source.kind === "folder") return [`/${encodeURIComponent(source.name)}`];
+/** Où sont les scènes de chaque sens : dans l'API, ou dans un dossier de ce PC (l'aller seul). */
+async function findFolders(): Promise<Record<Way, string[]>> {
+  if (source.kind === "folder") return { out: [`/${encodeURIComponent(source.name)}`], back: [] };
   const street = await readStreet(source.id, fetch.bind(window));
   screen.setStreet(street.name);
   document.title = `Vialo : ${street.name}`;
-  if (street.folders.length === 0) throw new LoadError("missing");
+  if (street.folders.out.length === 0) throw new LoadError("missing");
   return street.folders;
 }
 
 async function start(): Promise<void> {
   const packed = embedded("packed-manifest");
-  const folders = packed ? [""] : await findFolders();
+  const folders: Record<Way, string[]> = packed ? { out: [""], back: [] } : await findFolders();
+  const read = (way: Way) => Promise.all(folders[way].map((folder) => readManifest(folder, fetch.bind(window))));
   const manifests = packed
-    ? [checked(JSON.parse(packed))]
-    : await Promise.all(folders.map((folder) => readManifest(folder, fetch.bind(window))));
-  const routes = manifests.map((manifest) => new Route(manifest.path));
+    ? { out: [checked(JSON.parse(packed))], back: [] }
+    : { out: await read("out"), back: await read("back") };
+  const routes = {
+    out: manifests.out.map((manifest) => new Route(manifest.path)),
+    back: manifests.back.map((manifest) => new Route(manifest.path)),
+  };
 
   const renderer = new WebGLRenderer({ canvas, antialias: false });
-  const camera = new PerspectiveCamera(manifests[0].vertical_fov_deg, 1, 0.05, 200);
+  const camera = new PerspectiveCamera(manifests.out[0].vertical_fov_deg, 1, 0.05, 200);
   const scene = new Scene();
   let dirty = true;
   const splatRenderer = new SplatRenderer({ renderer });
   scene.add(splatRenderer);
 
   /** La scène d'un morceau, prête à être montrée. */
-  async function loadPiece(index: number, onProgress: (percent: number) => void = () => {}): Promise<SplatMesh> {
-    const { scene_file: file } = manifests[index];
+  async function loadPiece(
+    way: Way,
+    index: number,
+    onProgress: (percent: number) => void = () => {},
+  ): Promise<SplatMesh> {
+    const { scene_file: file } = manifests[way][index];
     const packedScene = embedded("packed-scene");
     const splats = new SplatMesh({
       fileBytes: packedScene
         ? Uint8Array.from(atob(packedScene), (character) => character.charCodeAt(0))
-        : await readScene(`${folders[index]}/${file}`, fetch.bind(window), onProgress),
+        : await readScene(`${folders[way][index]}/${file}`, fetch.bind(window), onProgress),
       fileName: file,
       lod: true, // permet d'afficher moins de points pendant le mouvement
     });
@@ -86,25 +95,25 @@ async function start(): Promise<void> {
     return splats;
   }
 
-  const chain = new Chain(
-    routes.map((route) => route.length),
-    await loadPiece(0, screen.setLoading),
+  const street = new Street(
+    { out: routes.out.map((route) => route.length), back: routes.back.map((route) => route.length) },
+    await loadPiece("out", 0, screen.setLoading),
     loadPiece,
     (old) => old.dispose(),
   );
-  let onStage = chain.scene;
+  const { walker } = street;
+  let onStage = street.chain.scene;
   scene.add(onStage);
   const arrow = new FloorArrow();
   scene.add(arrow);
 
-  const walker = new Walker(chain.length);
   let rest = Infinity; // secondes écoulées depuis le dernier mouvement
   let lower = LOWER_VIEW; // hauteur de la flèche dans l'image
 
   const halfAngle = (degrees: number) => Math.tan(MathUtils.degToRad(degrees / 2));
 
   const resize = () => {
-    const manifest = manifests[chain.shown];
+    const manifest = manifests[street.way][street.chain.shown];
     const halfHeight = halfAngle(manifest.vertical_fov_deg);
     const halfWidth = halfAngle(manifest.horizontal_fov_deg + EXTRA_WIDTH_DEG);
     // L'image garde des bandes noires plutôt que de montrer ce qui n'a pas été filmé.
@@ -142,7 +151,8 @@ async function start(): Promise<void> {
 
   holdButton(screen.forward, 1, walker);
   holdButton(screen.backward, -1, walker);
-  screen.slider.addEventListener("input", () => chain.seek(walker, Number(screen.slider.value) * chain.length));
+  screen.slider.addEventListener("input", () => street.seek(Number(screen.slider.value)));
+  screen.turn.addEventListener("click", () => void street.turnAround());
   canvas.addEventListener("wheel", (event) => {
     event.preventDefault();
     walker.go(walker.target - Math.sign(event.deltaY) * 0.3);
@@ -156,7 +166,10 @@ async function start(): Promise<void> {
     document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(),
   );
 
-  screen.showVisit(manifests.some((manifest) => !manifest.anonymized));
+  screen.showVisit(
+    [...manifests.out, ...manifests.back].some((manifest) => !manifest.anonymized),
+    street.canTurn,
+  );
   resize(); // les commandes sont là : la flèche passe au-dessus
 
   let quality = 1; // qualité en mouvement, baissée si l'appareil ne suit pas
@@ -167,7 +180,8 @@ async function start(): Promise<void> {
     const seconds = Math.min(elapsed, 0.1);
     before = now;
     const moving = walker.advance(seconds);
-    screen.setPiece(chain.follow(walker));
+    screen.setPiece(street.follow());
+    const { chain } = street;
     if (chain.scene !== onStage) {
       scene.remove(onStage);
       onStage = chain.scene;
@@ -184,13 +198,13 @@ async function start(): Promise<void> {
     }
     show(rest < REST_DELAY_S ? quality : 1);
     if (moving) dirty = true;
-    screen.setWalk(chain.length ? walker.target / chain.length : 0);
+    screen.setWalk(chain.length ? walker.target / chain.length : 0, street.way === "back");
     // Le moteur affine l'image en plusieurs passes et son signal `onDirty` peut se perdre en route.
     const { dirty: stale, lodDirty, sorting, display, current: latest } = splatRenderer;
     const refining = stale || lodDirty || sorting || display !== latest;
     if (!dirty && !refining) return;
     dirty = false;
-    const route = routes[chain.shown];
+    const route = routes[street.way][chain.shown];
     const local = chain.local(walker.current);
     const pose = route.at(local);
     camera.position.copy(pose.position);

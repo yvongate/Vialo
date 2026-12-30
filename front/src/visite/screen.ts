@@ -6,8 +6,8 @@ import { Trace } from "../../components/Trace.ts";
 import "../../styles/base.css";
 import { el } from "../common/dom.ts";
 import type { Texts } from "../common/texts.ts";
-import type { PieceStatus } from "./chain.ts";
 import type { Failure } from "./load.ts";
+import type { StreetStatus } from "./street.ts";
 import "./visite.css";
 
 export interface ScreenProps {
@@ -58,13 +58,15 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
     value: "0",
     "aria-label": texts.position,
   });
+  const turn = Button({ label: texts.turnAround, variant: "second", icon: "turn", layout: "stacked" });
   const backward = Button({ label: texts.backward, variant: "second", icon: "down", layout: "stacked" });
   const forward = Button({ label: texts.forward, variant: "primary", icon: "up", layout: "stacked" });
+  const steps = el("div", { class: "visit-steps" }, backward, forward);
   const panel = el(
     "nav",
     { class: "visit-panel", "aria-label": texts.move },
     el("div", { class: "visit-track" }, trace.element, slider),
-    el("div", { class: "visit-steps" }, backward, forward),
+    steps,
   );
   panel.hidden = true;
   // Un appui long fait marcher : il ne doit pas ouvrir le menu du navigateur.
@@ -72,13 +74,20 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
 
   root.replaceChildren(top, loading, panel);
 
-  let shownEnd = false;
-  let shownPiece: PieceStatus = null;
+  let hasTurn = false;
+  let shownPiece: StreetStatus = null;
+  const pieceTexts = {
+    loading: texts.loadingPiece,
+    failed: texts.pieceFailed,
+    turning: texts.turning,
+    turnFailed: texts.turnFailed,
+  };
   return {
     slider,
     forward,
     backward,
     fullscreen,
+    turn,
     /** Hauteur cachée par les commandes, en bas de l'image. */
     panelHeight: () => panel.offsetHeight,
 
@@ -94,7 +103,10 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
       loadingTrace.fill(value / 100);
     },
 
-    showVisit(isPrivate: boolean): void {
+    /** `canTurn` : le retour existe, le demi-tour est proposé. */
+    showVisit(isPrivate: boolean, canTurn: boolean): void {
+      hasTurn = canTurn;
+      if (canTurn) steps.prepend(turn);
       loading.remove();
       plate.hidden = street === null;
       privacy.hidden = !isPrivate;
@@ -102,23 +114,28 @@ export function Screen(root: HTMLElement, { texts, onMap, onRetry, canFullscreen
       panel.hidden = false;
     },
 
-    /** La scène suivante (ou précédente) n'est pas encore là. */
-    setPiece(status: PieceStatus): void {
+    /** La scène à montrer (la suite, ou l'autre sens) n'est pas encore là. */
+    setPiece(status: StreetStatus): void {
       if (status === shownPiece) return;
       shownPiece = status;
       piece.hidden = status === null;
-      piece.textContent = status === "loading" ? texts.loadingPiece : status === "failed" ? texts.pieceFailed : "";
+      piece.textContent = status === null ? "" : pieceTexts[status];
+      turn.disabled = status === "turning";
     },
 
-    /** `progress` : de 0, au point A, à 1, au point B. */
-    setWalk(progress: number): void {
-      trace.fill(progress);
-      slider.value = String(progress);
-      backward.disabled = progress <= 0;
-      forward.disabled = progress >= 1;
-      if (shownEnd === forward.disabled) return;
-      shownEnd = forward.disabled;
-      forward.lastElementChild!.textContent = shownEnd ? texts.streetEnd : texts.forward;
+    /** `progress` : de 0, au départ, à 1, à l'arrivée. `isBack` : la marche va de B à A, mais le
+     * trait garde A à gauche. */
+    setWalk(progress: number, isBack: boolean): void {
+      trace.fill(progress, isBack);
+      slider.value = String(isBack ? 1 - progress : progress);
+      // Pendant le demi-tour, on ne marche pas.
+      const isTurning = shownPiece === "turning";
+      backward.disabled = isTurning || progress <= 0;
+      forward.disabled = isTurning || progress >= 1;
+      const ahead = hasTurn ? texts.forwardTo(isBack ? "A" : "B") : texts.forward;
+      const label = progress >= 1 ? texts.streetEnd : ahead;
+      const shown = forward.lastElementChild!;
+      if (shown.textContent !== label) shown.textContent = label;
     },
 
     showFailure(failure: Failure): void {

@@ -1,8 +1,9 @@
 /** « Mes missions » : les rues à filmer, puis chaque rue filmée avec son état (E02-REQ-14 et 16). */
 import { StyleSheet, View } from "react-native";
 
-import { megabytes, walkMinutes } from "../../logic/format.ts";
+import { megabytes, nextTake, walkMinutes } from "../../logic/format.ts";
 import { trackedMissions } from "../../logic/tracking.ts";
+import type { Direction } from "../../logic/types.ts";
 import { Banner } from "../components/Banner.tsx";
 import { Button } from "../components/Button.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
@@ -15,7 +16,7 @@ import { radius, space } from "../theme.ts";
 import { useAbandon } from "../useAbandon.tsx";
 
 export interface MissionsScreenProps {
-  onFilm: (missionId: string) => void;
+  onFilm: (missionId: string, direction: Direction) => void;
   onOpenMap: () => void;
   onTrack: (missionId: string) => void;
 }
@@ -28,7 +29,7 @@ export function MissionsScreen({ onFilm, onOpenMap, onTrack }: MissionsScreenPro
   const abandon = useAbandon();
 
   // Ce qui reste à filmer d'abord.
-  const toFilm = stored.held.filter((mission) => mission.recordings.length === 0);
+  const toFilm = stored.held.filter((mission) => nextTake(mission));
   const filmed = trackedMissions(stored, live, status !== "offline");
   const isEmpty = toFilm.length === 0 && filmed.length === 0;
 
@@ -50,34 +51,48 @@ export function MissionsScreen({ onFilm, onOpenMap, onTrack }: MissionsScreenPro
       )}
       {abandon.banner}
 
-      {toFilm.map((mission) => (
-        <View key={mission.missionId} style={styles.mission}>
-          <View style={[styles.card, { backgroundColor: colors.accentSoft }]}>
-            <Trace line={mission.line} height={96} variant="mine" />
-            <Txt variant="subtitle" accessibilityRole="header">
-              {mission.name}
-            </Txt>
-            <Txt variant="detail" tone="textDim">
-              {t.toWalk(Math.round(mission.lengthM), walkMinutes(mission.lengthM))}
-            </Txt>
-            <Button
-              label={t.filmOut}
-              variant="film"
-              icon="video"
-              isDisabled={abandon.busy === mission.missionId}
-              onPress={() => onFilm(mission.missionId)}
-            />
+      {toFilm.map((mission) => {
+        const direction = nextTake(mission)!;
+        const isBusy = abandon.busy === mission.missionId;
+        return (
+          <View key={mission.missionId} style={styles.mission}>
+            <View style={[styles.card, { backgroundColor: colors.accentSoft }]}>
+              <Trace line={mission.line} height={96} variant="mine" />
+              <Txt variant="subtitle" accessibilityRole="header">
+                {mission.name}
+              </Txt>
+              <Txt variant="detail" tone="textDim">
+                {direction === "out"
+                  ? t.toWalk(Math.round(mission.lengthM), walkMinutes(2 * mission.lengthM))
+                  : t.toReturn}
+              </Txt>
+              <Button
+                label={t.take[direction].film}
+                variant="film"
+                icon="video"
+                isDisabled={isBusy}
+                onPress={() => onFilm(mission.missionId, direction)}
+              />
+              {direction === "back" && (
+                <Button
+                  label={t.take.out.refilm}
+                  variant="ghost"
+                  isDisabled={isBusy}
+                  onPress={() => onFilm(mission.missionId, "out")}
+                />
+              )}
+            </View>
+            {status === "online" && (
+              <Button
+                label={t.abandon}
+                variant="danger"
+                isLoading={isBusy}
+                onPress={() => abandon.ask(mission)}
+              />
+            )}
           </View>
-          {status === "online" && (
-            <Button
-              label={t.abandon}
-              variant="danger"
-              isLoading={abandon.busy === mission.missionId}
-              onPress={() => abandon.ask(mission)}
-            />
-          )}
-        </View>
-      ))}
+        );
+      })}
       {toFilm.length > 0 && status === "offline" && (
         <Txt variant="detail" tone="textFaint">
           {t.abandonOffline}

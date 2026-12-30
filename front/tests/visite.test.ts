@@ -76,8 +76,11 @@ test("la scène de l'aller est lue dans l'API", async () => {
     asked,
   );
   const street = await readStreet("m1", fetcher);
-  assert.deepEqual(street, { name: "Rue des Manguiers", folders: ["/api/scenes/aller"] });
-  const [folder] = street.folders;
+  assert.deepEqual(street, {
+    name: "Rue des Manguiers",
+    folders: { out: ["/api/scenes/aller"], back: ["/api/scenes/retour"] },
+  });
+  const [folder] = street.folders.out;
   assert.equal((await readManifest(folder, fetcher)).scene_file, "scene.spz");
   const percents: number[] = [];
   assert.deepEqual(await readScene(`${folder}/scene.spz`, fetcher, (p) => percents.push(p)), bytes);
@@ -107,21 +110,28 @@ test("ce qui manque, un serveur muet et une version inconnue sont distingués", 
 
 test("une rue qui n'est pas faite n'a pas de scène à ouvrir", async () => {
   const fetcher = server({ "/api/missions/m1": () => json({ ...done, state: "free" }) });
-  assert.deepEqual((await readStreet("m1", fetcher)).folders, []);
+  assert.deepEqual((await readStreet("m1", fetcher)).folders, { out: [], back: [] });
 });
 
 test("un long trajet donne ses scènes dans l'ordre, et aucune s'il en manque une", async () => {
-  const piece = (position: number, scene_id: string | null) =>
-    ({ id: `c${position}`, direction: "out", position, task_state: "succeeded", scene_id }) as const;
+  const piece = (position: number, scene_id: string | null, direction: "out" | "back" = "out") =>
+    ({ id: `${direction}${position}`, direction, position, task_state: "succeeded", scene_id }) as const;
   const long = { ...done, captures: [piece(2, "c"), piece(0, "a"), piece(1, "b")] };
   const holed = { ...done, captures: [piece(0, "a"), piece(2, "c")] };
   const unfinished = { ...done, captures: [piece(0, "a"), piece(1, null)] };
+  const both = {
+    ...done,
+    captures: [piece(1, "z", "back"), piece(0, "a"), piece(0, "y", "back")],
+  };
+  const holedBack = { ...done, captures: [piece(0, "a"), piece(1, "z", "back")] };
   const read = async (mission: Mission) =>
     (await readStreet("m1", server({ "/api/missions/m1": () => json(mission) }))).folders;
 
-  assert.deepEqual(await read(long), ["/api/scenes/a", "/api/scenes/b", "/api/scenes/c"]);
-  assert.deepEqual(await read(holed), []);
-  assert.deepEqual(await read(unfinished), []);
+  assert.deepEqual((await read(long)).out, ["/api/scenes/a", "/api/scenes/b", "/api/scenes/c"]);
+  assert.deepEqual((await read(holed)).out, []);
+  assert.deepEqual((await read(unfinished)).out, []);
+  assert.deepEqual(await read(both), { out: ["/api/scenes/a"], back: ["/api/scenes/y", "/api/scenes/z"] });
+  assert.deepEqual(await read(holedBack), { out: ["/api/scenes/a"], back: [] }, "un sens incomplet ne s'ouvre pas");
 });
 
 const event = (type: string, fields: object = {}) => Object.assign(new Event(type), fields);

@@ -17,7 +17,7 @@ export class Walker {
   walking: Direction | 0 = 0; // tant qu'une touche ou un bouton est maintenu
   yaw = 0;
   pitch = 0;
-  readonly length: number;
+  length: number; // change au demi-tour
 
   constructor(length: number) {
     this.length = length;

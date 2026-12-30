@@ -2,11 +2,25 @@
  * traduits. La carte a les siens dans `front/src/common/texts.ts`. */
 
 import type { TrackState } from "../logic/tracking.ts";
+import type { Direction } from "../logic/types.ts";
 
 export type Lang = "fr" | "en";
 
 /** Un texte par état d'une rue filmée ; les nombres sont des mégaoctets. */
 type PerState = Record<TrackState, (sent: number, total: number) => string>;
+
+/** Ce que la caméra et « Mes missions » disent d'un sens, l'aller ou le retour. */
+interface TakeTexts {
+  film: string;
+  refilm: string;
+  startTitle: string;
+  walkTitle: string;
+  finishTitle: string;
+  stop: string;
+  side: string;
+  tooShortBody: string;
+  limitBody: string;
+}
 
 /** Une autre langue que l'anglais donne le français (E08-REQ-08). */
 export const chooseLang = (locale: string): Lang =>
@@ -58,9 +72,32 @@ const fr = {
   online: "Serveur trouvé, envoi automatique",
   offline: "Hors connexion : vous pouvez filmer",
   checking: "Recherche du serveur…",
-  toWalk: (metres: number, walk: number) => `${metres} m, environ ${minutes(walk)} de marche`,
-  filmOut: "Filmer l’aller",
-  refilmOut: "Refilmer l’aller",
+  toWalk: (metres: number, walk: number) => `${metres} m, aller puis retour, environ ${minutes(walk)}`,
+  toReturn: "Aller filmé, reste le retour, sur l’autre côté de la rue.",
+  take: {
+    out: {
+      film: "Filmer l’aller",
+      refilm: "Refilmer l’aller",
+      startTitle: "Placez-vous au point A",
+      walkTitle: "Marchez jusqu’au point B",
+      finishTitle: "Finissez l’aller",
+      stop: "Terminer l’aller",
+      side: "Aller",
+      tooShortBody: "Il faut au moins 20 secondes de marche. Refilmez l’aller, votre rue reste réservée.",
+      limitBody: "C’est le maximum pour un aller. Tout est gardé dans le téléphone.",
+    },
+    back: {
+      film: "Filmer le retour",
+      refilm: "Refilmer le retour",
+      startTitle: "Placez-vous au point B",
+      walkTitle: "Revenez au point A",
+      finishTitle: "Finissez le retour",
+      stop: "Terminer le retour",
+      side: "Retour",
+      tooShortBody: "Il faut au moins 20 secondes de marche. Refilmez le retour, l’aller est gardé.",
+      limitBody: "C’est le maximum pour un retour. Tout est gardé dans le téléphone.",
+    },
+  } as Record<Direction, TakeTexts>,
   row: {
     waiting: () => "En attente du Wi-Fi",
     sending: (sent, total) => `Envoi, ${sent} Mo sur ${total}`,
@@ -139,8 +176,8 @@ const fr = {
   abandonFailed: (name: string) =>
     `Le serveur n’a pas libéré ${theStreet(name)}. La rue reste à vous, la vidéo aussi.`,
   confirmTitle: (name: string) => `Abandonner ${theStreet(name)} ?`,
-  confirmVideo: (duration: string) =>
-    `La vidéo de l’aller, ${duration}, sera effacée du téléphone. La rue redeviendra libre pour tout le monde.`,
+  confirmVideo: (duration: string, isBoth: boolean) =>
+    `${isBoth ? `Les vidéos de l’aller et du retour, ${duration}, seront effacées` : `La vidéo de l’aller, ${duration}, sera effacée`} du téléphone. La rue redeviendra libre pour tout le monde.`,
   confirmNoVideo: "La rue redeviendra libre pour tout le monde.",
   keep: "Garder la rue",
   confirmErase: "Effacer et abandonner",
@@ -148,19 +185,14 @@ const fr = {
   emptyBody: "Choisissez un trait orange sur la carte : la rue vous sera gardée le temps de la filmer.",
   openMap: "Ouvrir la carte",
 
-  cameraStartTitle: "Placez-vous au point A",
   cameraStartBody: "Face à la rue, le téléphone droit.",
-  cameraWalkTitle: "Marchez jusqu’au point B",
   turnTitle: "Tournez sur vous-même",
   turnBody: "Un tour complet, lentement, sans avancer.",
   turnOf: "sur 360°",
   turnSkip: "Passer le tour",
   turnContinue: "Continuer",
-  cameraOut: "Aller",
-  cameraStop: "Terminer l’aller",
   cameraSaving: "La vidéo s’enregistre…",
   tooShortTitle: "La vidéo est trop courte",
-  tooShortBody: "Il faut au moins 20 secondes de marche. Refilmez l’aller, votre rue reste réservée.",
   uncutTitle: "La vidéo n’a pas pu être découpée",
   uncutBody: "Libérez de la place dans le téléphone, puis réessayez. La vidéo est encore là.",
   recording: (duration: string) => `Enregistrement, ${duration}`,
@@ -173,7 +205,16 @@ const fr = {
   failedTitle: "La vidéo n’a pas été gardée",
   failedBody: "Vérifiez qu’il reste de la place dans le téléphone, puis recommencez. Votre rue reste réservée.",
   restart: "Recommencer",
-  savedTitle: (name: string) => `${name}, aller filmé`,
+  nearLimit: "Encore 2 minutes",
+  limitTitle: "30 minutes filmées, la caméra s’arrête",
+  keepAndReturn: "Garder et filmer le retour",
+  keepTake: "Garder la vidéo",
+  crossTitle: "Traversez, puis filmez le retour",
+  crossBody: (duration: string) =>
+    `L’aller est gardé dans le téléphone : ${duration}. Revenez au point A par l’autre côté de la rue.`,
+  crossPause: "Faire une pause",
+  crossNote: "Rien ne part avant la fin du retour. La rue reste à vous.",
+  savedTitle: (name: string) => `${name}, filmée des deux côtés`,
   savedBody: (duration: string, mo: number) =>
     `La vidéo est dans le téléphone : ${duration}, ${mo} Mo. Elle partira seule quand le serveur répondra. Ne désinstallez pas l’application d’ici là.`,
   savedReason: {
@@ -227,9 +268,32 @@ const en: Texts = {
   online: "Server found, sending is automatic",
   offline: "Offline: you can still film",
   checking: "Looking for the server…",
-  toWalk: (metres, walk) => `${metres} m, about ${minutes(walk)} on foot`,
-  filmOut: "Film the way there",
-  refilmOut: "Film the way there again",
+  toWalk: (metres, walk) => `${metres} m, there and back, about ${minutes(walk)}`,
+  toReturn: "Way there filmed, the way back remains, on the other side of the street.",
+  take: {
+    out: {
+      film: "Film the way there",
+      refilm: "Film the way there again",
+      startTitle: "Stand at point A",
+      walkTitle: "Walk to point B",
+      finishTitle: "Finish the way there",
+      stop: "Finish the way there",
+      side: "Way there",
+      tooShortBody: "You need at least 20 seconds of walking. Film the way there again, your street stays reserved.",
+      limitBody: "This is the most for the way there. Everything is kept on the phone.",
+    },
+    back: {
+      film: "Film the way back",
+      refilm: "Film the way back again",
+      startTitle: "Stand at point B",
+      walkTitle: "Walk back to point A",
+      finishTitle: "Finish the way back",
+      stop: "Finish the way back",
+      side: "Way back",
+      tooShortBody: "You need at least 20 seconds of walking. Film the way back again, the way there is kept.",
+      limitBody: "This is the most for the way back. Everything is kept on the phone.",
+    },
+  },
   row: {
     waiting: () => "Waiting for the Wi-Fi",
     sending: (sent, total) => `Sending, ${sent} of ${total} MB`,
@@ -306,8 +370,8 @@ const en: Texts = {
   abandonOffline: "To give up a street, first come back to the server’s Wi-Fi.",
   abandonFailed: (name) => `The server has not freed ${name}. The street is still yours, and so is the video.`,
   confirmTitle: (name) => `Give up ${name}?`,
-  confirmVideo: (duration) =>
-    `The video of the way there, ${duration}, will be deleted from the phone. The street will be free for everyone again.`,
+  confirmVideo: (duration, isBoth) =>
+    `${isBoth ? `The videos of the way there and back, ${duration},` : `The video of the way there, ${duration},`} will be deleted from the phone. The street will be free for everyone again.`,
   confirmNoVideo: "The street will be free for everyone again.",
   keep: "Keep the street",
   confirmErase: "Delete and give up",
@@ -315,19 +379,14 @@ const en: Texts = {
   emptyBody: "Pick an orange line on the map: the street is kept for you while you film it.",
   openMap: "Open the map",
 
-  cameraStartTitle: "Stand at point A",
   cameraStartBody: "Face the street, phone upright.",
-  cameraWalkTitle: "Walk to point B",
   turnTitle: "Turn around on the spot",
   turnBody: "One full turn, slowly, without moving forward.",
   turnOf: "of 360°",
   turnSkip: "Skip the turn",
   turnContinue: "Continue",
-  cameraOut: "Way there",
-  cameraStop: "Finish the way there",
   cameraSaving: "Saving the video…",
   tooShortTitle: "The video is too short",
-  tooShortBody: "You need at least 20 seconds of walking. Film the way there again, your street stays reserved.",
   uncutTitle: "The video could not be cut",
   uncutBody: "Free some room on the phone, then try again. The video is still there.",
   recording: (duration) => `Recording, ${duration}`,
@@ -339,7 +398,16 @@ const en: Texts = {
   failedTitle: "The video was not kept",
   failedBody: "Check that the phone has room left, then start again. Your street stays reserved.",
   restart: "Start again",
-  savedTitle: (name) => `${name}, way there filmed`,
+  nearLimit: "2 minutes left",
+  limitTitle: "30 minutes filmed, the camera stops",
+  keepAndReturn: "Keep and film the way back",
+  keepTake: "Keep the video",
+  crossTitle: "Cross over, then film the way back",
+  crossBody: (duration) =>
+    `The way there is kept on the phone: ${duration}. Walk back to point A on the other side of the street.`,
+  crossPause: "Take a break",
+  crossNote: "Nothing is sent before the way back is done. The street stays yours.",
+  savedTitle: (name) => `${name}, filmed on both sides`,
   savedBody: (duration, mo) =>
     `The video is on the phone: ${duration}, ${mo} MB. It will leave on its own when the server answers. Do not uninstall the app until then.`,
   savedReason: {

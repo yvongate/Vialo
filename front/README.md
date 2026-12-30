@@ -30,7 +30,9 @@ la fiche d'une rue faite propose « Visiter la rue » : la page `/visite/<missio
 trait de A à B ; glisser tourne le regard, toucher l'image fait un pas. Une scène non floutée est annoncée
 privée, et une scène absente propose le retour à la carte. Dans l'application, les onglets disparaissent
 pendant la visite. Une longue rue a plusieurs scènes : la visite passe de l'une à l'autre toute seule, dans
-les deux sens, sans revenir à la carte, et n'en garde que deux en mémoire. Seul l'aller est visité pour l'instant.
+les deux sens, sans revenir à la carte, et n'en garde que deux en mémoire. Si le retour a été filmé,
+« Demi-tour » repart dans l'autre sens au même endroit de la rue, d'après la part de trajet parcourue ; A reste
+à gauche du trait.
 
 En développement, les scènes sont lues dans `data/scenes/<nom>/` (le contenu de
 `vialo-resultat.zip`, décompressé). Elles ne sont pas floutées : elles restent sur ce PC et
@@ -44,5 +46,5 @@ ce type de fichier, lancer `npm run dev -- --host` et ouvrir l'adresse « Networ
 - `src/arrow.ts` : flèche au sol qui montre le prochain pas.
 - `src/route.ts` : trajet lissé, horizon remis droit.
 - `src/main.ts` : affichage de la scène, qualité allégée en mouvement sur un appareil lent.
-- `src/visite/` : ce qui est lu dans l'API (`load.ts`), la marche et le doigt (`walk.ts`), l'interface
-  (`screen.ts`).
+- `src/visite/` : ce qui est lu dans l'API (`load.ts`), la marche et le doigt (`walk.ts`), l'enchaînement
+  des morceaux (`chain.ts`), le demi-tour (`street.ts`), l'interface (`screen.ts`).

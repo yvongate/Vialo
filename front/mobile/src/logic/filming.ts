@@ -1,13 +1,15 @@
-/** Un tournage (E02-REQ-04 à 07, E05-REQ-01, 02 et 11) : les réglages choisis, puis les états
- * jusqu'aux morceaux gardés. Aucun appel au serveur (INV-7). La caméra et la découpe sont des
+/** Le tournage d'un sens (E02-REQ-04 à 07, E05-REQ-01, 02, 07, 11 et 12) : les réglages choisis,
+ * puis les états jusqu'aux morceaux gardés. Aucun appel au serveur (INV-7). La caméra et la découpe sont des
  * modules Kotlin, remplacés dans les tests. */
 import { isTooShort, mayNeedCuts, planCuts, type Walk } from "./cutting.ts";
 import type { MissionFiles } from "./missions.ts";
 import type { Store } from "./store.ts";
-import type { Recording } from "./types.ts";
+import type { Direction, Recording } from "./types.ts";
 
 /** Un sens dure 30 minutes au plus. */
 export const MAX_TAKE_MS = 30 * 60_000;
+/** La limite s'annonce deux minutes avant. */
+export const WARNING_MS = 2 * 60_000;
 /** La caméra s'arrête seule, et dit « limite » ; la minuterie de l'application passe juste après. */
 const BACKUP_DELAY_MS = 200;
 /** Un tour sur soi s'arrête de lui-même : plus long, il ne tiendrait pas avec la marche dans un
@@ -118,6 +120,8 @@ export type Filming =
       turn: Turn | null;
       /** L'angle parcouru pendant le tour ; `null` sans gyroscope. */
       degrees: number | null;
+      /** Plus que deux minutes avant la limite. */
+      isNearLimit: boolean;
     }
   | { phase: "saving" }
   | { phase: "saved"; durationMs: number; sizeBytes: number; reason: StopReason }
@@ -140,6 +144,9 @@ export interface Place {
 
 export interface FilmingDeps {
   missionId: string;
+  direction: Direction;
+  /** La durée d'un sens, abaissée pour les essais. */
+  maxTakeMs?: number;
   camera: CameraPort;
   splitter: SplitterPort;
   files: VideoFiles & MissionFiles;
@@ -187,6 +194,8 @@ interface Piece {
 
 export function createFilming({
   missionId,
+  direction,
+  maxTakeMs = MAX_TAKE_MS,
   camera,
   splitter,
   files,
@@ -198,6 +207,9 @@ export function createFilming({
   const listeners = new Set<() => void>();
   let limit: ReturnType<typeof setTimeout> | undefined;
   let turnLimit: ReturnType<typeof setTimeout> | undefined;
+  let warning: ReturnType<typeof setTimeout> | undefined;
+  /** La minuterie de l'application a arrêté la caméra, qui dira seulement « arrêtée ». */
+  let isLimitReached = false;
   let take: Take | null = null;
   /** La vidéo écrite, tant qu'elle reste à découper. */
   let written: { walk: Walk; reason: StopReason; sizeBytes: number; gyroscope: boolean } | null = null;
@@ -212,6 +224,7 @@ export function createFilming({
   function clearTimers(): void {
     clearTimeout(limit);
     clearTimeout(turnLimit);
+    clearTimeout(warning);
   }
 
   function discard(): void {
@@ -239,7 +252,8 @@ export function createFilming({
 
   function beginTurn(turn: Turn, startedAt: number, hasGyroscope: boolean): void {
     turnYaw = yaw;
-    set({ phase: "recording", startedAt, turn, degrees: hasGyroscope ? 0 : null });
+    const isNearLimit = state.phase === "recording" && state.isNearLimit;
+    set({ phase: "recording", startedAt, turn, degrees: hasGyroscope ? 0 : null, isNearLimit });
     turnLimit = setTimeout(endTurn, TURN_MAX_MS);
   }
 
@@ -258,16 +272,16 @@ export function createFilming({
     const recordedAt = new Date(now()).toISOString();
     const recordings = pieces.map(
       (piece, position): Recording => ({
-        direction: "out",
+        direction,
         position,
         ...piece,
         gyroFile: position === 0 && gyroscope ? gyro : null,
         recordedAt,
-        // Le point A ; à défaut, là où la personne est arrivée. Les morceaux suivants n'en ont pas.
+        // Le départ ; à défaut, là où la personne est arrivée. Les morceaux suivants n'en ont pas.
         ...(position === 0 ? (start ?? place()) : null),
       }),
     );
-    const replaced = store.setTake(missionId, "out", recordings);
+    const replaced = store.setTake(missionId, direction, recordings);
     if (gyro && !gyroscope) files.delete(missionId, gyro);
     for (const old of replaced) {
       files.delete(missionId, old.file);
@@ -340,7 +354,7 @@ export function createFilming({
       // Rien de gardé : ce qui traîne dans le dossier vient d'un tournage abandonné en route.
       if (mission.recordings.length === 0) files.deleteMission(missionId);
       const settings = chooseSettings(capabilities, metering);
-      const stem = `aller-${now()}`;
+      const stem = `${direction === "out" ? "aller" : "retour"}-${now()}`;
       take = {
         stem,
         video: `${stem}.mp4`,
@@ -351,13 +365,14 @@ export function createFilming({
         walkEndMs: null,
       };
       yaw = 0;
+      isLimitReached = false;
       set({ phase: "starting" });
       try {
         await camera.record({
           ...settings,
           videoUri: files.videoUri(missionId, take.video),
           gyroUri: take.gyro && files.videoUri(missionId, take.gyro),
-          maxDurationMs: MAX_TAKE_MS,
+          maxDurationMs: maxTakeMs,
         });
       } catch {
         failed();
@@ -368,7 +383,13 @@ export function createFilming({
       take.startedAt = now();
       beginTurn("start", take.startedAt, take.gyro !== null);
       // Cette minuterie tient la limite si la caméra ne le fait pas.
-      limit = setTimeout(stop, MAX_TAKE_MS + BACKUP_DELAY_MS);
+      limit = setTimeout(() => {
+        isLimitReached = true;
+        void stop();
+      }, maxTakeMs + BACKUP_DELAY_MS);
+      warning = setTimeout(() => {
+        if (state.phase === "recording") set({ ...state, isNearLimit: true });
+      }, maxTakeMs - WARNING_MS);
     },
 
     async finished({ durationMs, sizeBytes, reason, gyroscope }) {
@@ -386,7 +407,7 @@ export function createFilming({
         set({ phase: "tooShort" });
         return;
       }
-      written = { walk, reason, sizeBytes, gyroscope };
+      written = { walk, reason: isLimitReached ? "limit" : reason, sizeBytes, gyroscope };
       await cut();
     },
 

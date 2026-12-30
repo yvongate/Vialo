@@ -72,9 +72,9 @@ body[data-surface="immersive"] { background: var(--bg); color: var(--text); colo
   outline-offset: 2px;
 }
 .visit-steps { display: flex; gap: var(--space-3); }
-.visit-steps > :first-child { flex: 3; }
+.visit-steps > * { flex: 3; }
 .visit-steps > :last-child { flex: 4; }
-.visit-steps button { touch-action: none; }
+.visit-steps button { padding-inline: var(--space-1); touch-action: none; }
 
 .cover {
   position: fixed;
