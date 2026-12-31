@@ -40,6 +40,8 @@ export interface HeldMission {
   reservationId: string;
   /** Secret : reste dans l'application, la page ne le reçoit jamais. */
   token: string;
+  /** Le compte qui l'a réservée : sa suppression efface la rue de ce téléphone. */
+  pseudo?: string;
   name: string;
   lengthM: number;
   line: Line;
@@ -54,6 +56,7 @@ export type EssayState = "computing" | "done" | "rejected" | "interrupted";
 export interface SentMission {
   missionId: string;
   reservationId: string;
+  pseudo?: string;
   name: string;
   lengthM: number;
   line: Line;

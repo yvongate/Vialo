@@ -26,7 +26,7 @@ export function fakeServer() {
     [
       [RUE_A, "Rue des Manguiers"],
       [RUE_B, "Rue des Pêcheurs"],
-    ].map(([id, name]) => [id, { name, token: null as string | null }]),
+    ].map(([id, name]) => [id, { name, token: null as string | null, by: null as string | null }]),
   );
   /** Ce que rend `GET /api/reservations/{id}`. */
   const essays = new Map<
@@ -66,6 +66,21 @@ export function fakeServer() {
       const [, , resource, id, reservation] = path.split("/");
       const headers = (init.headers ?? {}) as Record<string, string>;
       const bearer = headers.Authorization?.replace(/^Bearer /, "") ?? "";
+      if (resource === "accounts" && id === "me" && reservation === "deletion") {
+        const known = [...accounts.values()].find((a) => bearer.endsWith(a.pseudo));
+        if (!server.sessions.has(bearer) || !known) return refuse(401, "session_required");
+        if (JSON.parse(init.body as string).password !== known.password) return refuse(403, "bad_password");
+        accounts.delete(known.pseudo.toLowerCase());
+        for (const token of server.sessions) {
+          if (token.endsWith(known.pseudo)) server.sessions.delete(token);
+        }
+        for (const [missionId, mission] of missions) {
+          if (mission.by !== known.pseudo) continue;
+          mission.token = mission.by = null;
+          essays.delete(`essai-${missionId}`);
+        }
+        return new Response(null, { status: 204 });
+      }
       if (resource === "accounts" && id === "password-reset") {
         const { pseudo, code, password } = JSON.parse(init.body as string);
         const name = pseudo.trim().toLowerCase();
@@ -114,13 +129,14 @@ export function fakeServer() {
         if (!server.sessions.has(bearer)) return refuse(401, "session_required");
         if (mission.token) return refuse(409, "mission_not_free");
         mission.token = `jeton-${id.slice(0, 4)}`;
+        mission.by = [...accounts.values()].find((a) => bearer.endsWith(a.pseudo))?.pseudo ?? null;
         essays.set(`essai-${id}`, { state: "reserved", rejection: null, captures: [] });
         return json(201, { reservation_id: `essai-${id}`, reservation_token: mission.token });
       }
       if (!mission.token) return refuse(409, "mission_not_reserved");
       const token = headers["X-Reservation-Token"];
       if (token !== mission.token) return refuse(403, "bad_reservation");
-      mission.token = null;
+      mission.token = mission.by = null;
       essays.delete(`essai-${id}`);
       return new Response(null, { status: 204 });
     },

@@ -52,7 +52,8 @@ export interface Uploads {
   sync(): Promise<void>;
   handle(event: UploadEvent): Promise<void>;
   cancel(missionId: string): Promise<void>;
-  /** Rien ne part de cette mission tant que la caméra la filme ; rend de quoi la relâcher. */
+  /** Rien ne part de cette mission tant que la caméra la filme, ou que son compte se supprime ;
+   * rend de quoi la relâcher. */
   hold(missionId: string): () => void;
   live(): Live;
   subscribe(listener: () => void): () => void;
@@ -159,6 +160,7 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
     store.send({
       missionId,
       reservationId: mission.reservationId,
+      pseudo: mission.pseudo,
       name: mission.name,
       lengthM: mission.lengthM,
       line: mission.line,
@@ -234,7 +236,10 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
         const key = uploadKey(missionId, recording);
         if (recording.upload?.isReceived || isListed(essay, recording)) continue;
         if (live.active.has(key) || heldBack.has(key)) continue;
-        await post(store.find(missionId)!, recording, server);
+        // Un envoi précédent a laissé le temps d'abandonner la rue, ou de supprimer le compte.
+        const current = store.find(missionId);
+        if (!current || filming.has(missionId)) break;
+        await post(current, recording, server);
       }
     }
 

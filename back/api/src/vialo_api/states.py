@@ -12,7 +12,7 @@ from sqlalchemy import literal_column, select
 from sqlalchemy.orm import Session
 
 from .db import Sessions
-from .models import Capture, Mission, Scene, Task, new_id, now
+from .models import Account, Capture, Mission, Scene, Task, new_id, now
 
 # Une mission créée par la commande de dépôt : sans rue, elle ne compte pas dans les rues faites.
 TRIAL_NAME = "Mission d'essai"
@@ -116,6 +116,9 @@ def reserve_mission(
 ) -> str:
     """Passe une mission libre à réservée et rend l'identifiant de l'essai."""
     with sessions.begin() as session:
+        # Le compte a pu être supprimé depuis que la route a reconnu sa session.
+        if account_id is not None and session.get(Account, account_id) is None:
+            raise StateError("session_required", "Connectez-vous pour continuer.")
         mission = _mission(session, mission_id)
         if mission.state != "free":
             raise StateError("mission_not_free", "Cette mission n'est pas libre.")
@@ -146,6 +149,17 @@ def abandon_mission(sessions: Sessions, mission_id: str, token: str) -> None:
         expected = mission.reservation_token_hash
         if expected is None or not secrets.compare_digest(expected, token_hash(token)):
             raise StateError("bad_reservation", "Ce jeton n'est pas celui de la réservation.")
+        _free(mission)
+
+
+def free_reservations(session: Session, account_id: str) -> None:
+    """Rend libres les missions réservées par ce compte. Les vidéos reçues restent.
+
+    Dans la transaction qui supprime le compte : une rue en calcul ou faite ne change pas d'état,
+    la base lui retire seulement son compte.
+    """
+    reserved = select(Mission).where(Mission.account_id == account_id, Mission.state == "reserved")
+    for mission in session.scalars(reserved):
         _free(mission)
 
 

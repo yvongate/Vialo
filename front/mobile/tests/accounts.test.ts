@@ -13,8 +13,10 @@ function phone(server = fakeServer(), storage = fakeStorage()) {
   const store = createStore(storage);
   if (!store.get().server) store.setServer(SERVER);
   const api = () => createApi(store.get().server!, server.fetch);
-  const accounts = createAccounts(store, api);
-  const missions = createMissions(store, api, fakeFiles());
+  const files = fakeFiles();
+  const uploads = { cancel: async () => {}, hold: () => () => {} };
+  const accounts = createAccounts(store, api, files, uploads);
+  const missions = createMissions(store, api, files);
   return { server, storage, store, api, accounts, missions, session: () => sessionOf(store.get()) };
 }
 

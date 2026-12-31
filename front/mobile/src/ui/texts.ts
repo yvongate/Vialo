@@ -283,6 +283,35 @@ const fr = {
   streetsOffline: "La liste revient avec le serveur.",
   streetsEmpty: "Aucune de vos rues n’est encore sur la carte.",
   signOut: "Se déconnecter",
+
+  deleteAccount: "Supprimer mon compte",
+  deleteTitle: (pseudo: string) => `Supprimer le compte ${pseudo} ?`,
+  deleteBody: "C’est définitif. Voici ce que cela change.",
+  /** `count` : les rues signées, ou 0 quand le serveur ne l'a pas dit. */
+  deleteKeepsStreets: (count: number) =>
+    count === 1
+      ? "Votre rue reste sur la carte, sans votre pseudo."
+      : count > 1
+        ? `Vos ${count} rues restent sur la carte, sans votre pseudo.`
+        : "Vos rues filmées restent sur la carte, sans votre pseudo.",
+  deleteKeepsVideos: "Les vidéos déjà reçues restent sur le serveur.",
+  /** `names` : les rues réservées que ce téléphone connaît. */
+  deleteFreesStreets: (names: string[]) => {
+    if (names.length === 0) return "Les rues que vous avez réservées redeviennent libres.";
+    if (names.length > 1) return `Vos ${names.length} rues réservées redeviennent libres.`;
+    const street = theStreet(names[0]);
+    return `${street[0].toUpperCase()}${street.slice(1)}, que vous avez réservée, redevient libre.`;
+  },
+  deleteErasesVideos: "Vos vidéos pas encore envoyées sont effacées du téléphone.",
+  deletePasswordLabel: "Votre mot de passe",
+  deleteBadPassword: "Ce mot de passe est faux.",
+  deleteKeep: "Garder mon compte",
+  deleteConfirm: "Supprimer définitivement",
+  deleteSilent:
+    "Rien n’est effacé du téléphone. Vérifiez qu’il est sur le même Wi-Fi que le serveur, puis réessayez.",
+  deleteFailed: "Rien n’est effacé du téléphone. Réessayez dans un instant.",
+  deleteSignedOutTitle: "Votre session est fermée",
+  deleteSignedOut: "Rien n’est effacé du téléphone. Reconnectez-vous, puis recommencez.",
 };
 
 export type Texts = typeof fr;
@@ -529,6 +558,33 @@ const en: Texts = {
   streetsOffline: "The list comes back with the server.",
   streetsEmpty: "None of your streets is on the map yet.",
   signOut: "Sign out",
+
+  deleteAccount: "Delete my account",
+  deleteTitle: (pseudo) => `Delete the account ${pseudo}?`,
+  deleteBody: "This is final. Here is what it changes.",
+  deleteKeepsStreets: (count) =>
+    count === 1
+      ? "Your street stays on the map, without your username."
+      : count > 1
+        ? `Your ${count} streets stay on the map, without your username.`
+        : "The streets you filmed stay on the map, without your username.",
+  deleteKeepsVideos: "The videos already received stay on the server.",
+  deleteFreesStreets: (names) =>
+    names.length === 0
+      ? "The streets you reserved become free."
+      : names.length > 1
+        ? `Your ${names.length} reserved streets become free.`
+        : `${names[0]}, which you reserved, becomes free.`,
+  deleteErasesVideos: "Your videos not sent yet are deleted from the phone.",
+  deletePasswordLabel: "Your password",
+  deleteBadPassword: "This password is wrong.",
+  deleteKeep: "Keep my account",
+  deleteConfirm: "Delete for good",
+  deleteSilent:
+    "Nothing is deleted from the phone. Check that it is on the same Wi-Fi as the server, then try again.",
+  deleteFailed: "Nothing is deleted from the phone. Try again in a moment.",
+  deleteSignedOutTitle: "Your session is closed",
+  deleteSignedOut: "Nothing is deleted from the phone. Sign in again, then start over.",
 };
 
 export const TEXTS: Record<Lang, Texts> = { fr, en };

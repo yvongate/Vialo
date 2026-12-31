@@ -16,9 +16,10 @@ import { radius, size, space } from "../theme.ts";
 export interface AccountScreenProps {
   onSign: (mode: SignMode) => void;
   onOpenAddress: () => void;
+  onDelete: () => void;
 }
 
-export function AccountScreen({ onSign, onOpenAddress }: AccountScreenProps) {
+export function AccountScreen({ onSign, onOpenAddress, onDelete }: AccountScreenProps) {
   const { t, accounts } = useUi();
   const stored = useStored();
   const session = sessionOf(stored);
@@ -28,7 +29,10 @@ export function AccountScreen({ onSign, onOpenAddress }: AccountScreenProps) {
       hasTabs
       footer={
         session ? (
-          <Button label={t.signOut} variant="second" icon="logout" onPress={() => void accounts.signOut()} />
+          <>
+            <Button label={t.signOut} variant="second" icon="logout" onPress={() => void accounts.signOut()} />
+            <Button label={t.deleteAccount} variant="danger" onPress={onDelete} />
+          </>
         ) : (
           <>
             <Button label={t.newAccount} onPress={() => onSign("signup")} />

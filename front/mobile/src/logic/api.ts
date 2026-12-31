@@ -44,6 +44,10 @@ export interface Api {
   /** Change le mot de passe avec un code de secours ; le serveur ouvre une nouvelle session. */
   resetPassword(pseudo: string, code: string, password: string): Promise<{ pseudo: string; token: string }>;
   closeSession(sessionToken: string): Promise<void>;
+  /** Supprime le compte de la session, contre son mot de passe. */
+  deleteAccount(sessionToken: string, password: string): Promise<void>;
+  /** Le nombre de rues en calcul ou faites qui portent ce pseudo. */
+  countStreetsOf(pseudo: string): Promise<number>;
   /** Les rues faites qui portent ce pseudo. */
   streetsOf(pseudo: string): Promise<Street[]>;
   reservation(reservationId: string): Promise<Essay>;
@@ -55,7 +59,8 @@ export interface Api {
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS): Api {
-  async function call(path: string, init: RequestInit = {}): Promise<unknown> {
+  /** `expected` : le seul statut de réussite accepté, quand la suite efface des données. */
+  async function call(path: string, init: RequestInit = {}, expected?: number): Promise<unknown> {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), timeoutMs);
     try {
@@ -78,6 +83,7 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
         const code = (body as { code?: unknown } | null)?.code;
         throw new ApiError(response.status, typeof code === "string" ? code : `http_${response.status}`);
       }
+      if (expected !== undefined && response!.status !== expected) throw unexpected();
       return body;
     } finally {
       clearTimeout(timer);
@@ -115,6 +121,17 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
     },
     async closeSession(sessionToken) {
       await call("/api/sessions", { method: "DELETE", headers: bearer(sessionToken) });
+    },
+    async deleteAccount(sessionToken, password) {
+      const init = post({ password });
+      const headers = { ...init.headers, ...bearer(sessionToken) };
+      await call("/api/accounts/me/deletion", { ...init, headers }, 204);
+    },
+    async countStreetsOf(pseudo) {
+      const body = await call("/api/missions");
+      if (!Array.isArray(body)) throw unexpected();
+      // Le serveur ne signe que les rues en calcul ou faites.
+      return (body as Record<string, unknown>[]).filter((mission) => mission?.author === pseudo).length;
     },
     async streetsOf(pseudo) {
       const body = await call("/api/missions");

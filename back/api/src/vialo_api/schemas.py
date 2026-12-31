@@ -28,6 +28,10 @@ class NewPassword(BaseModel):
     password: str
 
 
+class Deletion(BaseModel):
+    password: str
+
+
 class SessionToken(BaseModel):
     token: str
     pseudo: str

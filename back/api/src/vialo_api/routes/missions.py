@@ -13,7 +13,12 @@ from .deps import AccountDep, SessionsDep, known_id
 router = APIRouter(prefix="/api/missions")
 
 # Code d'une demande impossible, donné par `states`, et statut de la réponse.
-STATUSES = {"mission_not_free": 409, "mission_not_reserved": 409, "bad_reservation": 403}
+STATUSES = {
+    "mission_not_free": 409,
+    "mission_not_reserved": 409,
+    "bad_reservation": 403,
+    "session_required": 401,
+}
 
 
 def _refused(error: states.StateError) -> ApiError:

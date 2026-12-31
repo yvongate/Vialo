@@ -289,9 +289,23 @@ paths:
   /api/accounts/me/deletion:
     post:
       summary: Supprimer son compte (E06)
-      description: >
-        Les rues faites ou en calcul restent, sans pseudo. Les missions réservées redeviennent libres.
-        Aucune vidéo reçue n'est effacée.
+      description: |
+        Tout change dans une seule transaction, ou rien.
+
+        Effacés : le compte (son pseudo redevient libre), toutes ses sessions, son code de secours.
+
+        Changés : ses missions `reserved` redeviennent `free` ; ses missions `computing` ou `done`
+        gardent leur état, leurs morceaux et leurs scènes, avec `author` à null.
+
+        Gardés : toute vidéo reçue (même celle d'une mission ainsi libérée), les scènes, les tâches
+        et les calculs en cours ou à relancer. Aucun fichier du serveur n'est touché. La copie de la
+        base faite avant une mise à jour garde les comptes de ce jour-là.
+
+        Pour une mission ainsi libérée, `GET /api/reservations/{id}` répond 404 et un nouvel envoi
+        403 `bad_reservation` ; un envoi déjà créé peut finir, sa vidéo est gardée sans changer la
+        mission.
+
+        Côté téléphone, seul un 204 autorise à effacer quelque chose.
       security:
         - session: []
       requestBody:
@@ -305,9 +319,18 @@ paths:
                 password: { type: string }
       responses:
         "204": { description: Compte et sessions supprimés }
-        "401": { $ref: "#/components/responses/Error" }
+        "401":
+          description: "code: session_required (aucune session ouverte, ou compte déjà supprimé)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "403":
-          description: "code: bad_password"
+          description: "code: bad_password. Rien n'a changé."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "code: bad_request (mot de passe absent ou mal formé). Rien n'a changé."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

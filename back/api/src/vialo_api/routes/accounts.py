@@ -2,7 +2,7 @@ from fastapi import APIRouter, Response
 
 from .. import accounts, schemas, states
 from ..errors import ApiError
-from .deps import SessionsDep, TokenDep
+from .deps import AccountDep, SessionsDep, TokenDep
 
 router = APIRouter(prefix="/api")
 
@@ -14,6 +14,8 @@ STATUSES = {
     "bad_credentials": 401,
     "bad_reset_code": 401,
     "reset_code_expired": 410,
+    "session_required": 401,
+    "bad_password": 403,
 }
 
 
@@ -47,6 +49,16 @@ def reset_password(request: schemas.NewPassword, sessions: SessionsDep) -> schem
     except states.StateError as error:
         raise _refused(error) from None
     return schemas.SessionToken(token=token, pseudo=pseudo)
+
+
+@router.post("/accounts/me/deletion", status_code=204, response_class=Response)
+def delete_account(
+    request: schemas.Deletion, account_id: AccountDep, sessions: SessionsDep
+) -> None:
+    try:
+        accounts.delete_account(sessions, account_id, request.password)
+    except states.StateError as error:
+        raise _refused(error) from None
 
 
 @router.delete("/sessions", status_code=204, response_class=Response)

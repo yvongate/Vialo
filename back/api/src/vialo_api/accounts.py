@@ -1,4 +1,4 @@
-"""Comptes, sessions et codes de secours (E06).
+"""Comptes, sessions, codes de secours et suppression (E06).
 
 Seules des empreintes sont gardées : Argon2 pour le mot de passe et pour le code de secours, trop
 court pour une empreinte rapide, SHA-256 pour le jeton de session, long et tiré au hasard. Argon2
@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from .db import Sessions
 from .models import Account, LoginSession, PasswordReset, now
-from .states import StateError, token_hash
+from .states import StateError, free_reservations, token_hash
 
 # Ni accent ni alphabet voisin : deux pseudos ne se ressemblent pas au point de se confondre.
 PSEUDO = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{2,19}")
@@ -163,6 +163,32 @@ def reset_password(sessions: Sessions, pseudo: str, code: str, password: str) ->
         session.execute(delete(LoginSession).where(LoginSession.account_id == account.id))
         session.add(LoginSession(token_hash=token_hash(token), account_id=account.id))
     return token, account.pseudo
+
+
+def delete_account(sessions: Sessions, account_id: str, password: str) -> None:
+    """Supprime le compte, ses sessions et son code de secours, contre son mot de passe.
+
+    Ses réservations redeviennent libres ; ses rues en calcul ou faites restent, sans pseudo.
+    Aucun fichier n'est touché : ni vidéo reçue, ni scène.
+    """
+    gone = StateError("session_required", "Connectez-vous pour continuer.")
+    refused = StateError("bad_password", "Le mot de passe est faux.")
+    with sessions.begin() as session:
+        account = session.get(Account, account_id)
+    if account is None:
+        raise gone
+    if not _matches(account.password_hash, password):
+        raise refused
+    with sessions.begin() as session:
+        # Pendant la vérification, le compte a pu être supprimé, ou son mot de passe changer.
+        current = session.scalar(select(Account.password_hash).where(Account.id == account_id))
+        if current is None:
+            raise gone
+        if current != account.password_hash:
+            raise refused
+        free_reservations(session, account_id)
+        # La base fait le reste : sessions et code effacés, `mission.account_id` vidé.
+        session.execute(delete(Account).where(Account.id == account_id))
 
 
 def account_of(sessions: Sessions, token: str) -> str | None:

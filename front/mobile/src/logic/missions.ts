@@ -48,7 +48,8 @@ export function createMissions(
           throw error;
         });
       try {
-        store.keep({ missionId, reservationId, token, ...info, recordings: [] });
+        const { pseudo } = session;
+        store.keep({ missionId, reservationId, token, pseudo, ...info, recordings: [] });
       } catch (error) {
         // Sans jeton gardé, la rue resterait prise pour toujours : on la rend.
         await client.abandon(missionId, token).catch(() => {});
@@ -65,7 +66,9 @@ export function createMissions(
       } catch (error) {
         if (!(error instanceof ApiError && GONE.includes(error.status))) throw error;
         // La vidéo vient d'arriver : la rue est en calcul, la prochaine synchronisation le dira.
-        if (error.status === 409 && held.recordings.some((recording) => recording.upload)) {
+        // Une réservation perdue, elle, ne passera plus en calcul : elle s'abandonne.
+        const isSending = held.recordings.some((recording) => recording.upload);
+        if (error.status === 409 && isSending && !held.isLost) {
           throw error;
         }
       }

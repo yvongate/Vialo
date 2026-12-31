@@ -18,6 +18,8 @@ export interface Store {
   /** Garde une réservation ; l'ancien essai de la rue disparaît de la liste. */
   keep(mission: HeldMission): void;
   forget(missionId: string): void;
+  /** Le compte est supprimé : d'un coup, sa session et ses rues quittent le téléphone. */
+  erase(pseudo: string): void;
   /** La mission quitte les réservées : le serveur a ses vidéos. */
   send(mission: SentMission): void;
   /** Sans effet si rien ne change. */
@@ -34,6 +36,10 @@ const EMPTY: State = { version: 1, server: null, held: [], sent: [], session: nu
  * pas envoyé au nouveau ; il resservira si l'ancienne adresse revient. */
 export const sessionOf = ({ server, session }: State): Session | null =>
   session && session.server === server ? session : null;
+
+/** Une rue réservée par ce pseudo. Sans compte noté, elle est tenue pour la sienne. */
+export const belongsTo = (mission: { pseudo?: string }, pseudo: string): boolean =>
+  mission.pseudo === undefined || mission.pseudo === pseudo;
 
 const isSession = (value: Partial<Session> | null | undefined): value is Session =>
   typeof value?.server === "string" &&
@@ -78,6 +84,11 @@ export function createStore(storage: StateStorage): Store {
     },
     setServer: (server) => set({ ...state, server }),
     setSession: (session) => set({ ...state, session }),
+    erase(pseudo) {
+      const held = state.held.filter((mission) => !belongsTo(mission, pseudo));
+      const sent = state.sent.filter((mission) => !belongsTo(mission, pseudo));
+      set({ ...state, held, sent, session: null });
+    },
     keep(mission) {
       const others = state.held.filter((held) => held.missionId !== mission.missionId);
       const sent = state.sent.filter((old) => old.missionId !== mission.missionId);

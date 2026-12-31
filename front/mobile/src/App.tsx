@@ -19,6 +19,7 @@ import { type Ui, UiContext } from "./ui/context.ts";
 import { AccountScreen } from "./ui/screens/AccountScreen.tsx";
 import { AddressScreen } from "./ui/screens/AddressScreen.tsx";
 import { CameraScreen } from "./ui/screens/CameraScreen.tsx";
+import { DeletionScreen } from "./ui/screens/DeletionScreen.tsx";
 import { MapScreen } from "./ui/screens/MapScreen.tsx";
 import { MissionsScreen } from "./ui/screens/MissionsScreen.tsx";
 import { SignScreen } from "./ui/screens/SignScreen.tsx";
@@ -47,7 +48,7 @@ function Root() {
   );
   const [uploads] = useState(() => createUploads({ store, api, uploader, files: videoFiles }));
   const [missions] = useState(() => createMissions(store, api, videoFiles, uploads));
-  const [accounts] = useState(() => createAccounts(store, api));
+  const [accounts] = useState(() => createAccounts(store, api, videoFiles, uploads));
   const [route, setRoute] = useState<Route>(() => startRoute(store.get().server));
   const [held, setHeld] = useState(() => store.get().held);
   const [isVisiting, setVisiting] = useState(false);
@@ -149,7 +150,11 @@ function Root() {
             />
           )}
           {tab === "account" && !over && (
-            <AccountScreen onOpenAddress={openAddress} onSign={(mode) => openSign(mode, null)} />
+            <AccountScreen
+              onOpenAddress={openAddress}
+              onSign={(mode) => openSign(mode, null)}
+              onDelete={() => setRoute(openOver(current.current, { name: "deletion" }))}
+            />
           )}
           {!isVisitShown && <TabBar tab={tab} badge={toFilm(held)} onSelect={select} />}
         </View>
@@ -159,6 +164,7 @@ function Root() {
             {over.name === "sign" && (
               <SignScreen mode={over.mode} missionId={over.missionId} onClose={closeOver} />
             )}
+            {over.name === "deletion" && <DeletionScreen onClose={closeOver} />}
             {over.name === "camera" && (
               <CameraScreen missionId={over.missionId} direction={over.direction} onClose={closeOver} />
             )}

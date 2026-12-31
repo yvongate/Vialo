@@ -9,6 +9,7 @@ export type Over =
   | { name: "address" }
   /** Créer un compte ou se connecter ; avec une rue, la réserver ensuite. */
   | { name: "sign"; mode: SignMode; missionId: string | null }
+  | { name: "deletion" }
   | { name: "camera"; missionId: string; direction: Direction }
   | { name: "tracking"; missionId: string };
 
