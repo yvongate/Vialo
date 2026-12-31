@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from .db import open_database
 from .errors import add_error_handlers
 from .network import LocalNetworkOnly
-from .routes import missions, pages, reservations, scenes
+from .routes import accounts, missions, pages, reservations, scenes
 from .settings import PROJECT_ROOT
 from .storage import Storage
 from .streets import load_streets
@@ -28,6 +28,7 @@ def create_app(
     add_error_handlers(app)
     app.include_router(missions.router)
     app.include_router(reservations.router)
+    app.include_router(accounts.router)
     app.include_router(scenes.router)
     app.include_router(upload_router(app.state.sessions, storage))
     app.add_middleware(UnannouncedLength)

@@ -76,6 +76,7 @@ export interface Card {
   refused: boolean;
   photo: string | null;
   length: string;
+  author: string | null;
   walk: string | null;
   notice: { tone: "danger" | "neutral"; title: string; body: string } | null;
   text: string | null;
@@ -103,6 +104,7 @@ export function card(mission: Mission, { missions, held, inApp, failure, texts }
     refused,
     photo: photoUrl(mission),
     length: `${Math.round(mission.length_m)} m`,
+    author: mission.author,
     walk: status === "free" || status === "mine" ? texts.walk(walkMinutes(mission.length_m)) : null,
     notice: null,
     text: null,

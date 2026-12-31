@@ -5,10 +5,11 @@ import { AppState, BackHandler, StatusBar, StyleSheet, useColorScheme, View } fr
 
 import { getLocale, getInsets } from "../modules/vialo-system/index.ts";
 import { onUploadEvent, uploader } from "../modules/vialo-upload/index.ts";
+import { createAccounts } from "./logic/accounts.ts";
 import { createApi } from "./logic/api.ts";
 import { toFilm } from "./logic/format.ts";
 import { createMissions } from "./logic/missions.ts";
-import { back, openOver, type Route, showTab, startRoute, type Tab } from "./logic/navigation.ts";
+import { back, openOver, type Route, showTab, type SignMode, startRoute, type Tab } from "./logic/navigation.ts";
 import { createStore } from "./logic/store.ts";
 import type { Direction } from "./logic/types.ts";
 import { createUploads } from "./logic/uploads.ts";
@@ -20,6 +21,7 @@ import { AddressScreen } from "./ui/screens/AddressScreen.tsx";
 import { CameraScreen } from "./ui/screens/CameraScreen.tsx";
 import { MapScreen } from "./ui/screens/MapScreen.tsx";
 import { MissionsScreen } from "./ui/screens/MissionsScreen.tsx";
+import { SignScreen } from "./ui/screens/SignScreen.tsx";
 import { TrackingScreen } from "./ui/screens/TrackingScreen.tsx";
 import { chooseLang, TEXTS } from "./ui/texts.ts";
 import { fonts, palettes } from "./ui/theme.ts";
@@ -45,6 +47,7 @@ function Root() {
   );
   const [uploads] = useState(() => createUploads({ store, api, uploader, files: videoFiles }));
   const [missions] = useState(() => createMissions(store, api, videoFiles, uploads));
+  const [accounts] = useState(() => createAccounts(store, api));
   const [route, setRoute] = useState<Route>(() => startRoute(store.get().server));
   const [held, setHeld] = useState(() => store.get().held);
   const [isVisiting, setVisiting] = useState(false);
@@ -101,16 +104,20 @@ function Root() {
       insets,
       store,
       missions,
+      accounts,
       uploads,
       api,
       onBack,
     }),
-    [lang, scheme, insets, store, missions, uploads, api, onBack],
+    [lang, scheme, insets, store, missions, accounts, uploads, api, onBack],
   );
 
   const { tab, over } = route;
   const select = (next: Tab) => setRoute(showTab(next));
   const openAddress = () => setRoute(openOver(current.current, { name: "address" }));
+  const openSign = (mode: SignMode, missionId: string | null) =>
+    setRoute(openOver(current.current, { name: "sign", mode, missionId }));
+  const signToReserve = (missionId: string) => openSign("signup", missionId);
   const closeOver = useCallback(() => setRoute({ ...current.current, over: null }), []);
   const film = (missionId: string, direction: Direction) =>
     setRoute(openOver(current.current, { name: "camera", missionId, direction }));
@@ -129,6 +136,7 @@ function Root() {
               isActive={tab === "map" && !over}
               onOpenMissions={() => select("missions")}
               onOpenAddress={openAddress}
+              onSignIn={signToReserve}
               isVisiting={isVisiting}
               onVisit={setVisiting}
             />
@@ -140,12 +148,17 @@ function Root() {
               onTrack={(missionId) => setRoute(openOver(current.current, { name: "tracking", missionId }))}
             />
           )}
-          {tab === "account" && !over && <AccountScreen onOpenAddress={openAddress} />}
+          {tab === "account" && !over && (
+            <AccountScreen onOpenAddress={openAddress} onSign={(mode) => openSign(mode, null)} />
+          )}
           {!isVisitShown && <TabBar tab={tab} badge={toFilm(held)} onSelect={select} />}
         </View>
         {over && (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: ui.colors.bg }]}>
             {over.name === "address" && <AddressScreen onDone={closeOver} />}
+            {over.name === "sign" && (
+              <SignScreen mode={over.mode} missionId={over.missionId} onClose={closeOver} />
+            )}
             {over.name === "camera" && (
               <CameraScreen missionId={over.missionId} direction={over.direction} onClose={closeOver} />
             )}
@@ -155,6 +168,7 @@ function Root() {
                 onClose={closeOver}
                 onOpenMap={() => select("map")}
                 onFilm={film}
+                onSignIn={signToReserve}
               />
             )}
           </View>

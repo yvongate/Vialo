@@ -1,5 +1,5 @@
 /** Ce que l'application garde d'un lancement à l'autre : un seul fichier JSON. */
-import type { Direction, HeldMission, Recording, SentMission, State } from "./types.ts";
+import type { Direction, HeldMission, Recording, SentMission, Session, State } from "./types.ts";
 
 export interface StateStorage {
   /** Contenus à essayer, du meilleur au dernier recours. */
@@ -13,6 +13,8 @@ export interface Store {
   subscribe(listener: () => void): () => void;
   find(missionId: string): HeldMission | undefined;
   setServer(server: string): void;
+  /** `null` : déconnecté. */
+  setSession(session: Session | null): void;
   /** Garde une réservation ; l'ancien essai de la rue disparaît de la liste. */
   keep(mission: HeldMission): void;
   forget(missionId: string): void;
@@ -26,15 +28,27 @@ export interface Store {
   setTake(missionId: string, direction: Direction, recordings: Recording[]): Recording[];
 }
 
-const EMPTY: State = { version: 1, server: null, held: [], sent: [] };
+const EMPTY: State = { version: 1, server: null, held: [], sent: [], session: null };
+
+/** La session du serveur actuel. Après un changement d'adresse, le jeton de l'ancien serveur n'est
+ * pas envoyé au nouveau ; il resservira si l'ancienne adresse revient. */
+export const sessionOf = ({ server, session }: State): Session | null =>
+  session && session.server === server ? session : null;
+
+const isSession = (value: Partial<Session> | null | undefined): value is Session =>
+  typeof value?.server === "string" &&
+  typeof value.pseudo === "string" &&
+  typeof value.token === "string";
 
 function parse(content: string): State | null {
   try {
     const value = JSON.parse(content) as Partial<State> | null;
     if (value?.version !== 1 || !Array.isArray(value.held)) return null;
     const server = typeof value.server === "string" ? value.server : null;
-    // `sent` manque dans un fichier écrit avant l'envoi.
-    return { version: 1, server, held: value.held, sent: Array.isArray(value.sent) ? value.sent : [] };
+    // `sent` manque dans un fichier écrit avant l'envoi, `session` avant les comptes.
+    const sent = Array.isArray(value.sent) ? value.sent : [];
+    const session = isSession(value.session) ? value.session : null;
+    return { version: 1, server, held: value.held, sent, session };
   } catch {
     return null;
   }
@@ -63,6 +77,7 @@ export function createStore(storage: StateStorage): Store {
       };
     },
     setServer: (server) => set({ ...state, server }),
+    setSession: (session) => set({ ...state, session }),
     keep(mission) {
       const others = state.held.filter((held) => held.missionId !== mission.missionId);
       const sent = state.sent.filter((old) => old.missionId !== mission.missionId);

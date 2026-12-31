@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { megabytes } from "../../logic/format.ts";
+import { errorCode } from "../../logic/missions.ts";
 import { type Tracked, trackedMissions } from "../../logic/tracking.ts";
 import type { Direction } from "../../logic/types.ts";
 import { Banner } from "../components/Banner.tsx";
@@ -24,9 +25,11 @@ export interface TrackingScreenProps {
   onClose: () => void;
   onOpenMap: () => void;
   onFilm: (missionId: string, direction: Direction) => void;
+  /** Réserver à nouveau demande une session. */
+  onSignIn: (missionId: string) => void;
 }
 
-export function TrackingScreen({ missionId, onClose, onOpenMap, onFilm }: TrackingScreenProps) {
+export function TrackingScreen({ missionId, onClose, onOpenMap, onFilm, onSignIn }: TrackingScreenProps) {
   const { t, colors, missions, uploads } = useUi();
   const stored = useStored();
   const live = useLive();
@@ -73,8 +76,9 @@ export function TrackingScreen({ missionId, onClose, onOpenMap, onFilm }: Tracki
       await missions.reserve(missionId);
       onClose();
     } catch (error) {
-      const isTaken = (error as { code?: unknown }).code === "mission_not_free";
-      setFailure(isTaken ? t.reserveTaken : t.reserveFailed);
+      const code = errorCode(error);
+      if (code === "session_required") return onSignIn(missionId);
+      setFailure(code === "mission_not_free" ? t.reserveTaken : t.reserveFailed);
       setBusy(false);
     }
   }

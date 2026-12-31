@@ -17,7 +17,7 @@ import {
 import { nextTake, toFilm } from "../src/logic/format.ts";
 import { createMissions } from "../src/logic/missions.ts";
 import { createStore } from "../src/logic/store.ts";
-import { fakeCamera, fakeFiles, fakeServer, fakeSplitter, fakeStorage, RUE_A, SERVER } from "./fakes.ts";
+import { fakeCamera, fakeFiles, fakeServer, fakeSplitter, fakeStorage, RUE_A, SERVER, signIn } from "./fakes.ts";
 
 const FULL: Capabilities = {
   exposureNs: { min: 100_000, max: 100_000_000 },
@@ -38,7 +38,7 @@ async function reserved(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000 });
   const server = fakeServer();
   const storage = fakeStorage();
-  const store = createStore(storage);
+  const store = signIn(createStore(storage));
   const files = fakeFiles();
   const missions = createMissions(store, () => createApi(SERVER, server.fetch), files);
   await missions.reserve(RUE_A);

@@ -6,20 +6,22 @@ import { createApi } from "../src/logic/api.ts";
 import { createBridge, parsePageMessage } from "../src/logic/bridge.ts";
 import { createMissions } from "../src/logic/missions.ts";
 import { createStore } from "../src/logic/store.ts";
-import { fakeFiles, fakeServer, fakeStorage, RUE_A, RUE_B, SERVER } from "./fakes.ts";
+import { fakeFiles, fakeServer, fakeStorage, RUE_A, RUE_B, SERVER, signIn } from "./fakes.ts";
 
 /** La page est celle de `front` : ses propres fonctions lisent et écrivent les messages. */
-function open(store = createStore(fakeStorage()), server = fakeServer()) {
+function open(store = signIn(createStore(fakeStorage())), server = fakeServer()) {
   const files = fakeFiles();
   const missions = createMissions(store, () => createApi(SERVER, server.fetch), files);
   const received: PageSide[] = [];
   const opened: string[] = [];
+  const signAsked: string[] = [];
   let onDocument = (_event: Event) => {};
   let waiting: Promise<void> = Promise.resolve();
   const bridge = createBridge({
     store,
     missions,
     openMissions: () => opened.push("missions"),
+    signIn: (missionId) => signAsked.push(missionId),
     post: (message) => onDocument({ data: JSON.stringify(message) } as unknown as Event),
   });
   const page = connectApp(
@@ -34,7 +36,7 @@ function open(store = createStore(fakeStorage()), server = fakeServer()) {
     page.send(...message);
     await waiting;
   };
-  return { store, server, files, missions, received, opened, bridge, send };
+  return { store, server, files, missions, received, opened, signAsked, bridge, send };
 }
 
 const held = (...mission_ids: string[]) => ({ type: "held", mission_ids });
@@ -54,7 +56,7 @@ test("réserver : la mission et son jeton sont gardés, la page reçoit held san
 test("carte rouverte : la rue reste à soi ; une rue déjà prise est annoncée", async () => {
   const storage = fakeStorage();
   const server = fakeServer();
-  const first = open(createStore(storage), server);
+  const first = open(signIn(createStore(storage)), server);
   await first.send({ type: "ready" });
   await first.send({ type: "reserve", mission_id: RUE_A });
   first.bridge.close();
@@ -83,7 +85,7 @@ test("une rue déjà gardée n'est pas réservée deux fois : la page reçoit un
 
 test("jeton impossible à garder : la rue est rendue et la page est prévenue", async () => {
   const storage = fakeStorage();
-  const { send, received, server } = open(createStore(storage));
+  const { send, received, server } = open(signIn(createStore(storage)));
   storage.broken = true;
   await send({ type: "reserve", mission_id: RUE_A });
   assert.equal(server.isFree(RUE_A), true);

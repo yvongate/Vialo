@@ -14,6 +14,7 @@ function street(id: string, fields: Partial<Mission> = {}, longitude = -3.95): M
     line: { type: "LineString", coordinates: [[longitude, 5.294], [longitude, 5.295]] },
     length_m: 111,
     state: "free",
+    author: null,
     last_rejection: null,
     captures: [],
     ...fields,
@@ -42,6 +43,14 @@ test("dans l'application, chaque état propose ses actions", () => {
   assert.deepEqual(kinds(street("a", { state: "reserved" }), { inApp: true, held: ["a"] }), ["film", "abandon"]);
   assert.deepEqual(kinds(street("a", { state: "reserved" }), { inApp: true }), []);
   assert.deepEqual(kinds(street("a", { state: "done" }), { inApp: true, held: ["a"] }), []);
+});
+
+test("une rue filmée porte le pseudo, dans un navigateur comme dans l'application", () => {
+  for (const inApp of [false, true]) {
+    assert.equal(show(street("a", { state: "done", author: "aminata.k" }), { inApp }).author, "aminata.k");
+    assert.equal(show(street("a", { state: "computing", author: "kofi.b" }), { inApp }).author, "kofi.b");
+    assert.equal(show(street("a", { state: "done" }), { inApp }).author, null);
+  }
 });
 
 test("`held` distingue la rue de ce téléphone de celle d'une autre personne", () => {

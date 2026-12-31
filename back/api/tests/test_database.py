@@ -4,8 +4,11 @@ import shutil
 import sqlite3
 from contextlib import closing
 
+import pytest
 from alembic.autogenerate import compare_metadata
+from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine
 
 from vialo_api import db, settings, states
@@ -28,11 +31,14 @@ def test_the_database_is_copied_before_a_new_migration(tmp_path, monkeypatch, st
     db.open_database(storage)
     assert list(storage.root.glob("*.avant-*")) == []
 
+    config = Config()
+    config.set_main_option("script_location", str(db.MIGRATIONS).replace("%", "%%"))
+    head = ScriptDirectory.from_config(config).get_current_head()
     migrations = tmp_path / "migrations"
     shutil.copytree(db.MIGRATIONS, migrations, ignore=shutil.ignore_patterns("__pycache__"))
     (migrations / "versions" / "9999_essai.py").write_text(
         "import sqlalchemy as sa\nfrom alembic import op\n"
-        "revision, down_revision = '9999', '0001'\n"
+        f"revision, down_revision = '9999', '{head}'\n"
         "branch_labels = depends_on = None\n"
         "def upgrade():\n"
         "    with op.batch_alter_table('mission', recreate='always') as table:\n"
@@ -53,6 +59,30 @@ def test_the_database_is_copied_before_a_new_migration(tmp_path, monkeypatch, st
     assert "note" in names and ids == [mission_id]
     names, ids = columns(storage.root / "db.sqlite.avant-9999")
     assert "note" not in names and ids == [mission_id]
+
+
+def test_a_database_from_before_the_accounts_keeps_its_streets_and_rules(tmp_path, storage):
+    """La migration 0002 reconstruit la table des missions : rien ne doit s'y perdre."""
+    migrations = tmp_path / "migrations"
+    shutil.copytree(db.MIGRATIONS, migrations, ignore=shutil.ignore_patterns("__pycache__"))
+    (migrations / "versions" / "0002_accounts.py").unlink()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(db, "MIGRATIONS", migrations)
+        db.open_database(storage)
+    with closing(sqlite3.connect(storage.database)) as base, base:
+        base.execute(
+            "INSERT INTO mission (id, name, line_geojson, length_m, state)"
+            " VALUES ('m', 'Rue A', '{}', 100, 'done')"
+        )
+
+    db.open_database(storage)
+
+    with closing(sqlite3.connect(storage.database)) as base:
+        row = base.execute("SELECT name, state, account_id FROM mission").fetchone()
+        assert row == ("Rue A", "done", None)
+        with pytest.raises(sqlite3.IntegrityError):
+            base.execute("UPDATE mission SET state = 'perdue'")
+    assert (storage.root / "db.sqlite.avant-0002").is_file()
 
 
 def test_env_file_is_completed_by_the_environment(tmp_path, monkeypatch):

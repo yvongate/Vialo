@@ -141,7 +141,10 @@ function renderSheet(mission: Mission | null, list: Mission[]): void {
 }
 
 function sheet(view: Card, busy: "reserve" | "abandon" | null): Node {
-  const facts = el("p", { class: "facts" }, el("strong", {}, view.length), view.walk && el("span", {}, view.walk));
+  // Une rue filmée : « 145 m, filmée par aminata.k » (E06-REQ-07).
+  const facts = view.author
+    ? el("p", { class: "facts" }, el("span", {}, `${view.length}, ${texts.filmedBy} `, el("strong", {}, view.author)))
+    : el("p", { class: "facts" }, el("strong", {}, view.length), view.walk && el("span", {}, view.walk));
   const actions = view.actions.map((action) => {
     const isLoading = busy !== null && action.kind === busy;
     const waiting = { reserve: texts.reserving, abandon: texts.abandoning };
@@ -208,6 +211,8 @@ function settle(): void {
 async function receive(message: AppMessage): Promise<void> {
   if (message.type === "error") {
     settle();
+    // L'application ouvre le compte : rien n'a échoué.
+    if (message.code === "session_required") return render();
     failure = { id: message.mission_id, code: message.code };
     select(message.mission_id);
     await load();

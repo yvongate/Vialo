@@ -8,7 +8,7 @@ from .. import schemas, states
 from ..errors import ApiError, not_found
 from ..models import Mission
 from ..streets import shared_ends
-from .deps import SessionsDep, known_id
+from .deps import AccountDep, SessionsDep, known_id
 
 router = APIRouter(prefix="/api/missions")
 
@@ -70,9 +70,13 @@ def list_neighbors(mission_id: str, sessions: SessionsDep) -> list[schemas.Neigh
 
 
 @router.post("/{mission_id}/reservation", status_code=201)
-def reserve(mission_id: str, sessions: SessionsDep) -> schemas.ReservationCreated:
+def reserve(
+    mission_id: str, sessions: SessionsDep, account_id: AccountDep
+) -> schemas.ReservationCreated:
     try:
-        reservation_id, token = states.reserve_with_token(sessions, known_id(mission_id))
+        reservation_id, token = states.reserve_with_token(
+            sessions, known_id(mission_id), account_id
+        )
     except states.StateError as error:
         raise _refused(error) from None
     return schemas.ReservationCreated(reservation_id=reservation_id, reservation_token=token)

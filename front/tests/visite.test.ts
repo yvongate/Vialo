@@ -15,6 +15,7 @@ const done: Mission = {
   line: { type: "LineString", coordinates: [[-3.95, 5.29], [-3.949, 5.29]] },
   length_m: 110,
   state: "done",
+  author: "aminata.k",
   last_rejection: null,
   captures: [
     { id: "r", direction: "back", position: 0, task_state: "succeeded", scene_id: "retour" },
@@ -78,6 +79,7 @@ test("la scène de l'aller est lue dans l'API", async () => {
   const street = await readStreet("m1", fetcher);
   assert.deepEqual(street, {
     name: "Rue des Manguiers",
+    author: "aminata.k",
     folders: { out: ["/api/scenes/aller"], back: ["/api/scenes/retour"] },
   });
   const [folder] = street.folders.out;

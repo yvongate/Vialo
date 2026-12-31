@@ -81,7 +81,7 @@ let resumeWalk = () => {};
 async function findFolders(): Promise<Record<Way, string[]>> {
   if (source.kind === "folder") return { out: [`/${encodeURIComponent(source.name)}`], back: [] };
   const street = await readStreet(source.id, fetch.bind(window));
-  screen.setStreet(street.name);
+  screen.setStreet(street.name, street.author);
   document.title = `Vialo : ${street.name}`;
   if (street.folders.out.length === 0) throw new LoadError("missing");
   return street.folders;

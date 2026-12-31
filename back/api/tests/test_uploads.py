@@ -13,6 +13,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 from samples import box, brand_box, movie_box, mp4
+from signed import session_headers
 from sqlalchemy import select
 
 from vialo_api import states
@@ -56,7 +57,7 @@ def server(storage):
 
 def reserve(client, rank: int = 0) -> dict:
     mission_id = client.get("/api/missions").json()[rank]["id"]
-    answer = client.post(f"/api/missions/{mission_id}/reservation")
+    answer = client.post(f"/api/missions/{mission_id}/reservation", headers=session_headers(client))
     assert answer.status_code == 201
     return {"mission_id": mission_id} | answer.json()
 
@@ -340,7 +341,9 @@ def test_only_the_local_network_is_answered(storage):
 
 
 @pytest.mark.parametrize("method", ["PATCH", "POST"])
-def test_the_android_client_sends_its_bytes_without_announcing_their_length(method, storage, server):
+def test_the_android_client_sends_its_bytes_without_announcing_their_length(
+    method, storage, server
+):
     """`HttpURLConnection` en flux : des morceaux « chunked », sans `Content-Length`."""
     held = reserve(server)
     data = video(size=200_000)

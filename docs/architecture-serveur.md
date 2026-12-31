@@ -108,6 +108,8 @@ L'API complète est dans [contract.yaml](contract.yaml).
 
 Une mission `reserved` absente de `held` est réservée par quelqu'un d'autre. Le jeton de réservation reste dans l'application : la page ne le reçoit jamais.
 
+Sans session ouverte (E06), l'application répond `session_required` à `reserve`, ouvre la création de compte, puis réserve la rue choisie. La page ne reçoit ni le mot de passe ni le jeton de session.
+
 **Modes du lanceur.** Chaque mode offre les mêmes opérations :
 
 | Opération | Effet |

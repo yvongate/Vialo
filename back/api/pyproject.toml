@@ -5,6 +5,7 @@ description = "Serveur de Vialo : base, états, réception des vidéos et fichie
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.18",
+    "argon2-cffi==25.1.0",
     "fastapi>=0.168.4",
     "pillow==13.0.0",
     "pydantic>=2.14.4",

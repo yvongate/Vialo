@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { ApiError, createApi, Unreachable } from "../src/logic/api.ts";
 import { createStore } from "../src/logic/store.ts";
-import { fakeServer, fakeStorage, RUE_A, SERVER } from "./fakes.ts";
+import { fakeServer, fakeStorage, RUE_A, SERVER, SESSION } from "./fakes.ts";
 
 test("adresse fausse puis juste : injoignable, puis le serveur répond ; elle est gardée", async () => {
   const server = fakeServer();
@@ -37,7 +37,7 @@ test("un refus porte le code de l'API", async () => {
   const server = fakeServer();
   server.take(RUE_A);
   await assert.rejects(
-    createApi(SERVER, server.fetch).reserve(RUE_A),
+    createApi(SERVER, server.fetch).reserve(RUE_A, SESSION.token),
     (error: ApiError) => error.status === 409 && error.code === "mission_not_free",
   );
 });

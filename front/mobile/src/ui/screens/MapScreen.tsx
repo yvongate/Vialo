@@ -17,6 +17,8 @@ export interface MapScreenProps {
   isActive: boolean;
   onOpenMissions: () => void;
   onOpenAddress: () => void;
+  /** La page demande à réserver sans session ouverte. */
+  onSignIn: (missionId: string) => void;
   /** La page montre la visite d'une rue : sombre, sans les onglets. */
   isVisiting: boolean;
   onVisit: (isVisiting: boolean) => void;
@@ -33,6 +35,7 @@ export function MapScreen({
   isActive,
   onOpenMissions,
   onOpenAddress,
+  onSignIn,
   isVisiting,
   onVisit,
 }: MapScreenProps) {
@@ -44,6 +47,8 @@ export function MapScreen({
   const canGoBack = useRef(false);
   const openMissions = useRef(onOpenMissions);
   openMissions.current = onOpenMissions;
+  const signIn = useRef(onSignIn);
+  signIn.current = onSignIn;
 
   const bridge = useMemo(
     () =>
@@ -52,6 +57,7 @@ export function MapScreen({
         missions,
         post: (message) => web.current?.postMessage(JSON.stringify(message)),
         openMissions: () => openMissions.current(),
+        signIn: (missionId) => signIn.current(missionId),
       }),
     [store, missions],
   );

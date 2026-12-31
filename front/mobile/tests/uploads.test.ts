@@ -9,7 +9,7 @@ import { createStore } from "../src/logic/store.ts";
 import { trackedMissions } from "../src/logic/tracking.ts";
 import type { Direction, Recording } from "../src/logic/types.ts";
 import { createUploads, type UploadEvent, type UploadJob, type Uploads } from "../src/logic/uploads.ts";
-import { fakeFiles, fakeServer, fakeStorage, RUE_A, RUE_B, SERVER } from "./fakes.ts";
+import { fakeFiles, fakeServer, fakeStorage, RUE_A, RUE_B, SERVER, signIn } from "./fakes.ts";
 
 const SIZE = 40_000_000;
 const ESSAY = `essai-${RUE_A}`;
@@ -91,8 +91,7 @@ const recording = (direction: Direction, position: number): Recording => {
 
 /** Une rue réservée et filmée : autant de morceaux à l'aller et au retour. */
 async function filmed({ pieces = 1, back = pieces, storage = fakeStorage(), server = fakeServer() } = {}) {
-  const store = createStore(storage);
-  store.setServer(SERVER);
+  const store = signIn(createStore(storage));
   const files = fakeFiles();
   const api = () => createApi(store.get().server!, server.fetch);
   const uploader = fakeUploader(server);

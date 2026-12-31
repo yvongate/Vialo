@@ -38,9 +38,11 @@ export interface BridgeDeps {
   missions: Missions;
   post(message: AppMessage): void;
   openMissions(): void;
+  /** Réserver demande un compte : l'ouvrir, puis réserver cette rue. */
+  signIn(missionId: string): void;
 }
 
-export function createBridge({ store, missions, post, openMissions }: BridgeDeps): Bridge {
+export function createBridge({ store, missions, post, openMissions, signIn }: BridgeDeps): Bridge {
   const ids = () => store.get().held.map((held) => held.missionId);
   let ready = false;
   let sent = "";
@@ -75,7 +77,10 @@ export function createBridge({ store, missions, post, openMissions }: BridgeDeps
         // Rien n'a changé : la page attend quand même une réponse.
         if (known === (type === "reserve")) sendHeld();
       } catch (error) {
-        post({ type: "error", mission_id, code: errorCode(error) });
+        const code = errorCode(error);
+        // La page est prévenue aussi : elle cesse d'attendre sa réponse.
+        post({ type: "error", mission_id, code });
+        if (code === "session_required") signIn(mission_id);
       } finally {
         busy.delete(mission_id);
       }

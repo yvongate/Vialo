@@ -8,11 +8,13 @@ import { Txt } from "./Txt.tsx";
 
 export interface BannerProps {
   icon: IconName;
+  /** Une première ligne en gras, au-dessus du texte. */
+  title?: string;
   text: string;
   tone?: "neutral" | "success" | "danger";
 }
 
-export function Banner({ icon, text, tone = "neutral" }: BannerProps) {
+export function Banner({ icon, title, text, tone = "neutral" }: BannerProps) {
   const { colors } = useUi();
   const [fill, ink] = {
     neutral: [colors.surface, colors.text],
@@ -22,9 +24,16 @@ export function Banner({ icon, text, tone = "neutral" }: BannerProps) {
   return (
     <View style={[styles.banner, { backgroundColor: fill }]} accessibilityLiveRegion="polite">
       <Icon name={icon} color={ink} />
-      <Txt variant="detail" style={[styles.text, { color: ink }]}>
-        {text}
-      </Txt>
+      <View style={styles.text}>
+        {title && (
+          <Txt variant="detail" isStrong style={{ color: ink }}>
+            {title}
+          </Txt>
+        )}
+        <Txt variant="detail" style={{ color: ink }}>
+          {text}
+        </Txt>
+      </View>
     </View>
   );
 }

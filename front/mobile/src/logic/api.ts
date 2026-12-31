@@ -32,11 +32,21 @@ export interface Essay {
   captures: { direction: Direction; position: number; taskState: string | null }[];
 }
 
+/** Une rue filmée, sur la carte. */
+export interface Street extends MissionInfo {
+  id: string;
+}
+
 export interface Api {
   ping(): Promise<void>;
+  createAccount(pseudo: string, password: string): Promise<void>;
+  openSession(pseudo: string, password: string): Promise<{ pseudo: string; token: string }>;
+  closeSession(sessionToken: string): Promise<void>;
+  /** Les rues faites qui portent ce pseudo. */
+  streetsOf(pseudo: string): Promise<Street[]>;
   reservation(reservationId: string): Promise<Essay>;
   mission(id: string): Promise<MissionInfo>;
-  reserve(id: string): Promise<{ reservationId: string; token: string }>;
+  reserve(id: string, sessionToken: string): Promise<{ reservationId: string; token: string }>;
   abandon(id: string, token: string): Promise<void>;
 }
 
@@ -75,10 +85,42 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
   const path = (id: string) => `/api/missions/${encodeURIComponent(id)}`;
   /** Un autre service à cette adresse répond aussi 200 : la forme de la réponse compte. */
   const unexpected = () => new ApiError(200, "bad_response");
+  const bearer = (sessionToken: string) => ({ Authorization: `Bearer ${sessionToken}` });
+  const credentials = (pseudo: string, password: string): RequestInit => ({
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pseudo, password }),
+  });
 
   return {
     async ping() {
       if (!Array.isArray(await call("/api/missions"))) throw unexpected();
+    },
+    async createAccount(pseudo, password) {
+      await call("/api/accounts", credentials(pseudo, password));
+    },
+    async openSession(pseudo, password) {
+      const body = (await call("/api/sessions", credentials(pseudo, password))) as {
+        pseudo?: unknown;
+        token?: unknown;
+      } | null;
+      if (typeof body?.pseudo !== "string" || typeof body.token !== "string") throw unexpected();
+      return { pseudo: body.pseudo, token: body.token };
+    },
+    async closeSession(sessionToken) {
+      await call("/api/sessions", { method: "DELETE", headers: bearer(sessionToken) });
+    },
+    async streetsOf(pseudo) {
+      const body = await call("/api/missions");
+      if (!Array.isArray(body)) throw unexpected();
+      return (body as Record<string, unknown>[])
+        .filter((mission) => mission?.state === "done" && mission.author === pseudo)
+        .map(({ id, name, length_m, line }) => ({
+          id: id as string,
+          name: name as string,
+          lengthM: length_m as number,
+          line: (line as { coordinates: Line }).coordinates,
+        }));
     },
     async reservation(reservationId) {
       const body = (await call(`/api/reservations/${encodeURIComponent(reservationId)}`)) as {
@@ -119,8 +161,9 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
       }
       return { name: body.name, lengthM: body.length_m, line: body.line.coordinates as Line };
     },
-    async reserve(id) {
-      const body = (await call(`${path(id)}/reservation`, { method: "POST" })) as {
+    async reserve(id, sessionToken) {
+      const init = { method: "POST", headers: bearer(sessionToken) };
+      const body = (await call(`${path(id)}/reservation`, init)) as {
         reservation_id?: unknown;
         reservation_token?: unknown;
       } | null;

@@ -33,7 +33,10 @@ export function Screen(
 
   const toMap = onMap && Button({ label: texts.backToMap, variant: "second", icon: "back", layout: "icon", onPress: onMap });
   const plate = Plate();
-  const privacy = el("p", { class: "visit-private" }, icon("lock"), texts.privateScene);
+  // La pastille : « Scène privée », puis qui a filmé la rue (E06-REQ-07).
+  const secret = el("span", { class: "visit-private__secret" }, icon("lock"), texts.privateScene);
+  const signature = el("span", { class: "visit-private__author" });
+  const privacy = el("p", { class: "visit-private" }, secret, signature);
   const fullscreen = Button({ label: texts.fullscreen, variant: "second", icon: "fullscreen", layout: "icon" });
   const piece = el("p", { class: "visit-piece", role: "status" });
   plate.hidden = privacy.hidden = fullscreen.hidden = piece.hidden = true;
@@ -151,8 +154,9 @@ export function Screen(
     /** Hauteur cachée par les commandes, en bas de l'image. */
     panelHeight: () => panel.offsetHeight,
 
-    setStreet(name: string): void {
+    setStreet(name: string, author: string | null): void {
       street = name;
+      signature.textContent = author ? texts.by(author) : "";
       plate.textContent = loadingPlate.textContent = name;
       loadingPlate.hidden = false;
     },
@@ -169,7 +173,8 @@ export function Screen(
       if (canTurn) steps.prepend(turn);
       loading.remove();
       plate.hidden = street === null;
-      privacy.hidden = !isPrivate;
+      secret.hidden = !isPrivate;
+      privacy.hidden = !isPrivate && !signature.textContent;
       fullscreen.hidden = !canFullscreen;
       panel.hidden = false;
     },

@@ -35,8 +35,19 @@ body[data-surface="immersive"] { background: var(--bg); color: var(--text); colo
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
+/* Sur un téléphone, le pseudo passe entier à la ligne. */
+.visit-private { flex-wrap: wrap; row-gap: var(--space-1); }
+.visit-private__secret { display: flex; flex: none; align-items: center; gap: var(--space-2); }
+.visit-private__author {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-weight: var(--weight-regular);
+}
+.visit-private__author:empty { display: none; }
 /* `display` l'emporterait sur l'attribut `hidden`. */
 .visit-private[hidden],
+.visit-private__secret[hidden],
 .visit-piece[hidden] { display: none; }
 
 .visit-panel {

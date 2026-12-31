@@ -1,6 +1,6 @@
 /** Réserver et abandonner (E02-REQ-03, E02-REQ-14) : l'API, puis la mémoire du téléphone. */
 import { type Api, ApiError, Unreachable } from "./api.ts";
-import type { Store } from "./store.ts";
+import { sessionOf, type Store } from "./store.ts";
 
 export interface MissionFiles {
   /** Efface toutes les vidéos d'une mission. */
@@ -34,10 +34,19 @@ export function createMissions(
   return {
     async reserve(missionId) {
       if (store.find(missionId)) return;
+      // E06-REQ-06 : on réserve connecté.
+      const session = sessionOf(store.get());
+      if (!session) throw new ApiError(401, "session_required");
       const client = api();
       // Le nom et le tracé d'abord : s'ils manquent, rien n'est réservé.
       const info = await client.mission(missionId);
-      const { reservationId, token } = await client.reserve(missionId);
+      const { reservationId, token } = await client
+        .reserve(missionId, session.token)
+        .catch((error: unknown) => {
+          // Le serveur ne connaît plus la session : se reconnecter.
+          if (errorCode(error) === "session_required") store.setSession(null);
+          throw error;
+        });
       try {
         store.keep({ missionId, reservationId, token, ...info, recordings: [] });
       } catch (error) {

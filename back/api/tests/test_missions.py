@@ -8,6 +8,7 @@ from itertools import pairwise
 import pytest
 from fastapi.testclient import TestClient
 from samples import write_video
+from signed import session_headers
 
 from vialo_api import reception, states
 from vialo_api.app import STREETS_FILE, create_app
@@ -34,6 +35,7 @@ def streets(tmp_path):
 @pytest.fixture
 def client(storage, streets):
     with TestClient(create_app(storage, streets=streets)) as client:
+        client.headers.update(session_headers(client))
         yield client
 
 
@@ -236,6 +238,7 @@ def junction(tmp_path, storage):
     ]
     path.write_text(json.dumps({"type": "FeatureCollection", "features": collection}), "utf-8")
     with TestClient(create_app(storage, streets=path)) as client:
+        client.headers.update(session_headers(client))
         yield client, {m["name"]: m["id"] for m in client.get("/api/missions").json()}
 
 

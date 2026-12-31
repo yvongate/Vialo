@@ -73,6 +73,30 @@ class Mission(Base):
     state: Mapped[str] = mapped_column(default="free")
     reservation_id: Mapped[str | None] = mapped_column(String(36))
     reservation_token_hash: Mapped[str | None]
+    # Le compte qui a réservé : son pseudo signe la rue (E06).
+    account_id: Mapped[str | None] = mapped_column(ForeignKey("account.id", ondelete="SET NULL"))
+
+
+class Account(Base):
+    __tablename__ = "account"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    # Sans égard à la casse : « Kofi » et « kofi » ne peuvent pas être deux personnes.
+    pseudo: Mapped[str] = mapped_column(String(20, collation="NOCASE"), unique=True)
+    password_hash: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+
+
+class LoginSession(Base):
+    """Une session ouverte. Seule l'empreinte de son jeton est gardée."""
+
+    __tablename__ = "session"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("account.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
 class Capture(Base):

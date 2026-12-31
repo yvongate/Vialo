@@ -20,6 +20,7 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Regard tout autour là où la personne a fait un tour sur elle-même | essayé avec une scène dessinée ; jamais avec une vraie vidéo |
 | Application Android : réserver une rue et la filmer ([`front/mobile`](front/mobile)) | écrite, jamais construite ni essayée sur un téléphone |
 | Envoi de la vidéo, avec reprise après une coupure | serveur essayé sur PC ; côté téléphone, écrit mais jamais construit |
+| Comptes : un pseudo pour réserver, qui signe la rue sur la carte et la visite | serveur et pages essayés sur PC ; écrans de l'application jamais vus |
 
 ## De la vidéo à la rue
 
@@ -113,6 +114,11 @@ La carte du quartier est à l'adresse http://127.0.0.1:8000, après `npm install
 Ses rues viennent d'[OpenStreetMap](https://www.openstreetmap.org/copyright) (© ses contributeurs) ; le fond de
 carte, d'[OpenFreeMap](https://openfreemap.org/), demande Internet. Dans un navigateur, la carte se lit
 seulement : on réserve une rue depuis l'application.
+
+Réserver demande un compte, un pseudo et un mot de passe, créé dans l'application ; la carte et la visite
+s'ouvrent sans. Le pseudo signe les rues filmées. La base ne garde que l'empreinte Argon2 du mot de passe et celle
+du jeton de session. Le serveur parle en http : sur le Wi-Fi, le mot de passe et le jeton passent en clair.
+N'y mettez pas un mot de passe qui sert ailleurs.
 
 Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoyer la vidéo.
 

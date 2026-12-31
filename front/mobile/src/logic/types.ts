@@ -63,10 +63,20 @@ export interface SentMission {
   sizeBytes: number;
 }
 
+/** Une session ouverte sur un serveur. Le mot de passe, lui, n'est jamais gardé. */
+export interface Session {
+  /** L'adresse où elle a été ouverte : le jeton ne part nulle part ailleurs. */
+  server: string;
+  pseudo: string;
+  /** Secret : reste dans l'application, la page ne le reçoit jamais. */
+  token: string;
+}
+
 export interface State {
   version: 1;
   /** `http://hôte:port`, ou `null` tant que la personne ne l'a pas saisie. */
   server: string | null;
   held: HeldMission[];
   sent: SentMission[];
+  session: Session | null;
 }

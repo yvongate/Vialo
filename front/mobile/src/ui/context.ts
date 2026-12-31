@@ -1,6 +1,7 @@
 /** Ce que tous les écrans partagent. */
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 
+import type { Accounts } from "../logic/accounts.ts";
 import type { Api } from "../logic/api.ts";
 import type { Missions } from "../logic/missions.ts";
 import type { Store } from "../logic/store.ts";
@@ -16,6 +17,7 @@ export interface Ui {
   insets: { top: number; bottom: number };
   store: Store;
   missions: Missions;
+  accounts: Accounts;
   uploads: Uploads;
   /** Le client du serveur saisi. */
   api(): Api;

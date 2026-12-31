@@ -1,0 +1,41 @@
+from fastapi import APIRouter, Response
+
+from .. import accounts, schemas, states
+from ..errors import ApiError
+from .deps import SessionsDep, TokenDep
+
+router = APIRouter(prefix="/api")
+
+# Code d'une demande impossible, donné par `accounts`, et statut de la réponse.
+STATUSES = {
+    "pseudo_taken": 409,
+    "invalid_pseudo": 422,
+    "invalid_password": 422,
+    "bad_credentials": 401,
+}
+
+
+def _refused(error: states.StateError) -> ApiError:
+    return ApiError(STATUSES[error.code], error.code, error.message)
+
+
+@router.post("/accounts", status_code=201, response_class=Response)
+def create_account(credentials: schemas.Credentials, sessions: SessionsDep) -> None:
+    try:
+        accounts.create_account(sessions, credentials.pseudo, credentials.password)
+    except states.StateError as error:
+        raise _refused(error) from None
+
+
+@router.post("/sessions", status_code=201)
+def open_session(credentials: schemas.Credentials, sessions: SessionsDep) -> schemas.SessionToken:
+    try:
+        token, pseudo = accounts.open_session(sessions, credentials.pseudo, credentials.password)
+    except states.StateError as error:
+        raise _refused(error) from None
+    return schemas.SessionToken(token=token, pseudo=pseudo)
+
+
+@router.delete("/sessions", status_code=204, response_class=Response)
+def close_session(token: TokenDep, sessions: SessionsDep) -> None:
+    accounts.close_session(sessions, token)

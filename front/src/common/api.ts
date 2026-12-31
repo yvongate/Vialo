@@ -15,6 +15,8 @@ export interface Mission {
   line: { type: "LineString"; coordinates: [number, number][] };
   length_m: number;
   state: "free" | "reserved" | "computing" | "done";
+  /** Le pseudo de la personne qui a filmé la rue ; `null` : pas encore filmée, ou sans compte. */
+  author: string | null;
   last_rejection: { code: string; message: string } | null;
   captures: Capture[];
 }

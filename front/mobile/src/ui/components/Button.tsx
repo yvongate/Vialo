@@ -9,8 +9,9 @@ import { Txt } from "./Txt.tsx";
 
 export interface ButtonProps {
   label: string;
-  /** `film` orange, `primary` encre, `second` contour ; `ghost` et `danger` sans fond. */
-  variant?: "film" | "primary" | "second" | "ghost" | "danger";
+  /** `film` orange, `primary` encre, `second` contour ; `ghost`, `danger` et `link` (souligné)
+   * sans fond. */
+  variant?: "film" | "primary" | "second" | "ghost" | "danger" | "link";
   icon?: IconName;
   isLoading?: boolean;
   isDisabled?: boolean;
@@ -29,6 +30,7 @@ export function Button({ label, variant = "primary", icon, isLoading, isDisabled
     second: ["transparent", colors.text, colors.border],
     ghost: ["transparent", colors.text, "transparent"],
     danger: ["transparent", colors.danger, "transparent"],
+    link: ["transparent", colors.text, "transparent"],
   }[variant];
 
   return (
@@ -48,7 +50,7 @@ export function Button({ label, variant = "primary", icon, isLoading, isDisabled
       ]}
     >
       {isLoading ? <ActivityIndicator color={ink} /> : icon && <Icon name={icon} color={ink} />}
-      <Txt variant="action" style={{ color: ink }}>
+      <Txt variant="action" style={[{ color: ink }, variant === "link" && styles.link]}>
         {label}
       </Txt>
     </Pressable>
@@ -69,4 +71,5 @@ const styles = StyleSheet.create({
   },
   pressed: { transform: [{ scale: 0.98 }] },
   disabled: { opacity: 0.5 },
+  link: { textDecorationLine: "underline" },
 });

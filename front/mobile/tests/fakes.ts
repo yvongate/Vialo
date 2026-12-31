@@ -6,11 +6,20 @@ import type {
   SplitterPort,
   VideoFiles,
 } from "../src/logic/filming.ts";
-import type { StateStorage } from "../src/logic/store.ts";
+import type { StateStorage, Store } from "../src/logic/store.ts";
 
 export const RUE_A = "11111111-1111-4111-8111-111111111111";
 export const RUE_B = "22222222-2222-4222-8222-222222222222";
 export const SERVER = "http://192.168.1.20:8000";
+/** Une session que le faux serveur connaît déjà. */
+export const SESSION = { server: SERVER, pseudo: "kofi.b", token: "session-de-kofi.b" };
+
+/** Le téléphone d'une personne connectée. */
+export function signIn(store: Store): Store {
+  store.setServer(SERVER);
+  store.setSession(SESSION);
+  return store;
+}
 
 export function fakeServer() {
   const missions = new Map(
@@ -28,9 +37,15 @@ export function fakeServer() {
       captures: { direction: string; position: number; task_state: string | null }[];
     }
   >();
+  /** Par pseudo en minuscules, comme le serveur. */
+  const accounts = new Map([["kofi.b", { pseudo: SESSION.pseudo, password: "mot-de-passe" }]]);
   const server = {
     essays,
     missions,
+    /** Les jetons des sessions ouvertes. */
+    sessions: new Set([SESSION.token]),
+    /** Ce que rend `GET /api/missions`. */
+    listed: [] as unknown[],
     online: true,
     /** L'adresse à laquelle il répond : la box peut en donner une autre. */
     address: SERVER,
@@ -45,8 +60,27 @@ export function fakeServer() {
       if (!server.online || !url.startsWith(server.address)) throw new TypeError("Network request failed");
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
       const refuse = (status: number, code: string) => json(status, { code, message: code });
-      if (path === "/api/missions") return json(200, []);
+      if (path === "/api/missions") return json(200, server.listed);
       const [, , resource, id, reservation] = path.split("/");
+      const headers = (init.headers ?? {}) as Record<string, string>;
+      const bearer = headers.Authorization?.replace(/^Bearer /, "") ?? "";
+      if (resource === "accounts" || (resource === "sessions" && method === "POST")) {
+        const { pseudo, password } = JSON.parse(init.body as string);
+        const known = accounts.get(pseudo.toLowerCase());
+        if (resource === "accounts") {
+          if (known) return refuse(409, "pseudo_taken");
+          accounts.set(pseudo.toLowerCase(), { pseudo, password });
+          return new Response(null, { status: 201 });
+        }
+        if (known?.password !== password) return refuse(401, "bad_credentials");
+        const token = `session-${server.sessions.size}-de-${known.pseudo}`;
+        server.sessions.add(token);
+        return json(201, { token, pseudo: known.pseudo });
+      }
+      if (resource === "sessions") {
+        server.sessions.delete(bearer);
+        return new Response(null, { status: 204 });
+      }
       if (resource === "reservations") {
         const essay = essays.get(id);
         return essay ? json(200, { mission_id: id.slice("essai-".length), ...essay }) : refuse(404, "not_found");
@@ -58,13 +92,14 @@ export function fakeServer() {
         return json(200, { id, name: mission.name, length_m: 180, line, state: "free", captures: [] });
       }
       if (method === "POST") {
+        if (!server.sessions.has(bearer)) return refuse(401, "session_required");
         if (mission.token) return refuse(409, "mission_not_free");
         mission.token = `jeton-${id.slice(0, 4)}`;
         essays.set(`essai-${id}`, { state: "reserved", rejection: null, captures: [] });
         return json(201, { reservation_id: `essai-${id}`, reservation_token: mission.token });
       }
       if (!mission.token) return refuse(409, "mission_not_reserved");
-      const token = (init.headers as Record<string, string>)["X-Reservation-Token"];
+      const token = headers["X-Reservation-Token"];
       if (token !== mission.token) return refuse(403, "bad_reservation");
       mission.token = null;
       essays.delete(`essai-${id}`);

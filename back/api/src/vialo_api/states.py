@@ -86,6 +86,7 @@ def _free(mission: Mission) -> None:
     mission.state = "free"
     mission.reservation_id = None
     mission.reservation_token_hash = None
+    mission.account_id = None
 
 
 def _queue(session: Session, capture_id: str) -> Task:
@@ -107,7 +108,12 @@ def create_trial_mission(sessions: Sessions) -> str:
         return mission.id
 
 
-def reserve_mission(sessions: Sessions, mission_id: str, token_hash: str | None = None) -> str:
+def reserve_mission(
+    sessions: Sessions,
+    mission_id: str,
+    token_hash: str | None = None,
+    account_id: str | None = None,
+) -> str:
     """Passe une mission libre à réservée et rend l'identifiant de l'essai."""
     with sessions.begin() as session:
         mission = _mission(session, mission_id)
@@ -116,6 +122,7 @@ def reserve_mission(sessions: Sessions, mission_id: str, token_hash: str | None 
         mission.state = "reserved"
         mission.reservation_id = new_id()
         mission.reservation_token_hash = token_hash
+        mission.account_id = account_id
         return mission.reservation_id
 
 
@@ -124,10 +131,10 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def reserve_with_token(sessions: Sessions, mission_id: str) -> tuple[str, str]:
+def reserve_with_token(sessions: Sessions, mission_id: str, account_id: str) -> tuple[str, str]:
     """(identifiant de l'essai, jeton). Seule l'empreinte du jeton est gardée."""
     token = secrets.token_urlsafe(32)
-    return reserve_mission(sessions, mission_id, token_hash(token)), token
+    return reserve_mission(sessions, mission_id, token_hash(token), account_id), token
 
 
 def abandon_mission(sessions: Sessions, mission_id: str, token: str) -> None:

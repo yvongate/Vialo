@@ -9,12 +9,22 @@ from sqlalchemy.orm import Session
 
 from . import states
 from .formats import STAGES
-from .models import Capture, Mission, Task
+from .models import Account, Capture, Mission, Task
 
 
 class Error(BaseModel):
     code: str
     message: str
+
+
+class Credentials(BaseModel):
+    pseudo: str
+    password: str
+
+
+class SessionToken(BaseModel):
+    token: str
+    pseudo: str
 
 
 class ReservationCreated(BaseModel):
@@ -37,7 +47,7 @@ class MissionOut(BaseModel):
     line: dict
     length_m: float
     state: Literal["free", "reserved", "computing", "done"]
-    author: str | None = None  # comptes (E06)
+    author: str | None = None
     last_rejection: Error | None = None
     captures: list[CaptureOut]
 
@@ -81,6 +91,13 @@ def _last_rejection(session: Session, mission_id: str) -> Error | None:
     return None if task is None else Error(code=task.code, message=task.message)
 
 
+def _author(session: Session, mission: Mission) -> str | None:
+    """Le pseudo d'une rue filmée. Une rue seulement réservée ne dit pas qui part la filmer."""
+    if mission.account_id is None or mission.state not in ("computing", "done"):
+        return None
+    return session.get_one(Account, mission.account_id).pseudo
+
+
 def mission_out(session: Session, mission: Mission) -> MissionOut:
     """Les morceaux sont ceux de l'essai en cours ou abouti. Une mission libre n'en a pas."""
     captures = []
@@ -92,6 +109,7 @@ def mission_out(session: Session, mission: Mission) -> MissionOut:
         line=json.loads(mission.line_geojson),
         length_m=mission.length_m,
         state=mission.state,
+        author=_author(session, mission),
         last_rejection=_last_rejection(session, mission.id) if mission.state == "free" else None,
         captures=[capture_out(session, capture) for capture in captures],
     )
