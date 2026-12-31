@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native";
 import { hostOf } from "../../logic/address.ts";
 import type { Over } from "../../logic/navigation.ts";
 import { sessionOf } from "../../logic/store.ts";
+import { NOTICE_KINDS } from "../../logic/types.ts";
 import { Button } from "../components/Button.tsx";
 import { Header } from "../components/Header.tsx";
 import { Row } from "../components/Row.tsx";
@@ -42,6 +43,12 @@ export function SettingsScreen({ onOpen, onClose }: SettingsScreenProps) {
         title={t.addressLabel}
         detail={stored.server ? hostOf(stored.server) : undefined}
         onPress={() => onOpen({ name: "address" })}
+      />
+      <Row
+        icon="bell"
+        title={t.notificationsTitle}
+        detail={t.noticeSummary(NOTICE_KINDS.filter((kind) => stored.notices.choices[kind]))}
+        onPress={() => onOpen({ name: "settings", page: "notifications" })}
       />
       <Row
         icon="globe"

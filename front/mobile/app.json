@@ -15,6 +15,10 @@
         "backgroundColor": "#0F1C16"
       }
     },
-    "plugins": ["./plugins/cleartext.cjs", "./plugins/splash.cjs"]
+    "plugins": [
+      "./plugins/cleartext.cjs",
+      "./plugins/splash.cjs",
+      ["expo-notifications", { "icon": "./assets/notification-icon.png", "color": "#0B7A4B" }]
+    ]
   }
 }

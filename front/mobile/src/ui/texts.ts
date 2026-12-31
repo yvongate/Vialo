@@ -4,7 +4,7 @@
 import type { CreditName } from "../logic/credits.ts";
 import type { Lang, Theme } from "../logic/preferences.ts";
 import type { TrackState } from "../logic/tracking.ts";
-import type { Direction } from "../logic/types.ts";
+import type { Direction, NoticeKind } from "../logic/types.ts";
 
 /** Chaque langue se nomme dans la sienne. */
 export const LANG_NAMES: Record<Lang, string> = { fr: "Français", en: "English" };
@@ -34,6 +34,16 @@ function theStreet(name: string): string {
 }
 
 const minutes = (count: number) => `${count} ${count > 1 ? "minutes" : "minute"}`;
+
+const capital = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}`;
+
+/** « a », « a et b », « a, b et c », avec une majuscule. */
+const listed = (words: string[], and: string) =>
+  capital([words.slice(0, -1).join(", "), words.at(-1)].filter(Boolean).join(` ${and} `));
+
+/** « La rue des Manguiers est prête », au début d'une notification. */
+const streetIs = (name: string, state: "prêt" | "envoyé") =>
+  `${capital(theStreet(name))} est ${state}${name.startsWith("Boulevard ") ? "" : "e"}`;
 
 const fr = {
   tabs: { map: "Carte", missions: "Mes missions", account: "Compte" },
@@ -369,8 +379,39 @@ const fr = {
   deleteSignedOutTitle: "Votre session est fermée",
   deleteSignedOut: "Rien n’est effacé du téléphone. Reconnectez-vous, puis recommencez.",
 
+  notificationsTitle: "Notifications",
+  noticeOptions: {
+    ready: { name: "Ma rue est prête", body: "La scène est construite, on peut la visiter." },
+    rejected: { name: "Ma vidéo est refusée", body: "Avec la raison et ce qu’il faut changer." },
+    sent: { name: "L’envoi est terminé", body: "Le téléphone a libéré la place de la vidéo." },
+  } as Record<NoticeKind, { name: string; body: string }>,
+  noticeSummary: (on: NoticeKind[]) => {
+    const names = { ready: "rues prêtes", rejected: "vidéos refusées", sent: "envois terminés" };
+    return on.length ? listed(on.map((kind) => names[kind]), "et") : "Coupées";
+  },
+  noticeWifiTitle: "Sur le Wi-Fi du serveur",
+  noticeWifi:
+    "Vialo ne passe pas par Internet : les nouvelles arrivent quand le téléphone retrouve le serveur.",
+  noticeBlockedTitle: "Android ne les autorise pas encore",
+  noticeBlocked: "« Mes missions » donne les mêmes nouvelles.",
+  noticeAllow: "Autoriser les notifications",
+  offerTitle: "On vous prévient quand la rue est prête ?",
+  offerBody:
+    "Le calcul prend plusieurs heures. Une notification à la fin, une autre si la vidéo est refusée, rien de plus.",
+  offerAccept: "Me prévenir",
+  offerDecline: "Non merci",
+  notices: {
+    channel: "Nouvelles des rues",
+    ready: { title: (name: string) => streetIs(name, "prêt"), body: "Touchez pour la visiter." },
+    rejected: { title: (name: string) => `${name} à refilmer`, freed: "La rue est redevenue libre." },
+    sent: {
+      title: (name: string) => streetIs(name, "envoyé"),
+      body: "Le téléphone a libéré la place de la vidéo.",
+    },
+  },
+
   settingsTitle: "Réglages",
-  settingsSummary: "Serveur, langue, apparence",
+  settingsSummary: "Serveur, notifications, langue, apparence",
   settingsApp: "L’application",
   settingsHelp: "Aide",
   language: "Langue",
@@ -409,6 +450,9 @@ const fr = {
     React: "écrans natifs",
     "react-native-webview": "page de la carte",
     "expo-location": "position GPS",
+    "expo-notifications": "notifications du téléphone",
+    "expo-background-task": "réveil en arrière-plan",
+    "expo-task-manager": "tâche de ce réveil",
     "tus-android-client": "envoi avec reprise",
     "tus-java-client": "envoi avec reprise",
     CameraX: "caméra",
@@ -754,8 +798,35 @@ const en: Texts = {
   deleteSignedOutTitle: "Your session is closed",
   deleteSignedOut: "Nothing is deleted from the phone. Sign in again, then start over.",
 
+  notificationsTitle: "Notifications",
+  noticeOptions: {
+    ready: { name: "My street is ready", body: "The scene is built, it can be visited." },
+    rejected: { name: "My video is refused", body: "With the reason and what to change." },
+    sent: { name: "Sending is done", body: "The phone has freed the room the video took." },
+  },
+  noticeSummary: (on) => {
+    const names = { ready: "ready streets", rejected: "refused videos", sent: "finished uploads" };
+    return on.length ? listed(on.map((kind) => names[kind]), "and") : "Off";
+  },
+  noticeWifiTitle: "On the server’s Wi-Fi",
+  noticeWifi: "Vialo does not use the Internet: the news arrives when the phone finds the server again.",
+  noticeBlockedTitle: "Android does not allow them yet",
+  noticeBlocked: "“My missions” gives the same news.",
+  noticeAllow: "Allow notifications",
+  offerTitle: "Shall we tell you when the street is ready?",
+  offerBody:
+    "The computation takes several hours. One notification at the end, another if the video is refused, nothing more.",
+  offerAccept: "Tell me",
+  offerDecline: "No thanks",
+  notices: {
+    channel: "Street news",
+    ready: { title: (name) => `${name} is ready`, body: "Tap to visit it." },
+    rejected: { title: (name) => `Film ${name} again`, freed: "The street is free again." },
+    sent: { title: (name) => `${name} has been sent`, body: "The phone has freed the room the video took." },
+  },
+
   settingsTitle: "Settings",
-  settingsSummary: "Server, language, appearance",
+  settingsSummary: "Server, notifications, language, appearance",
   settingsApp: "The app",
   settingsHelp: "Help",
   language: "Language",
@@ -793,6 +864,9 @@ const en: Texts = {
     React: "native screens",
     "react-native-webview": "map page",
     "expo-location": "GPS position",
+    "expo-notifications": "phone notifications",
+    "expo-background-task": "background wake-up",
+    "expo-task-manager": "the wake-up’s task",
     "tus-android-client": "resumable upload",
     "tus-java-client": "resumable upload",
     CameraX: "camera",

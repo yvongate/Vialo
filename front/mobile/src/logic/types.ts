@@ -76,11 +76,24 @@ export interface Session {
   token: string;
 }
 
-/** Ce qui ne se montre qu'une fois (E08-REQ-02 à 04). */
+/** Ce qui ne se montre qu'une fois (E08-REQ-02 à 04 et 11). */
 export interface Seen {
   intro: boolean;
   gestures: boolean;
   access: boolean;
+  /** La proposition des notifications a eu sa réponse. */
+  notifications: boolean;
+}
+
+/** Les annonces d'une rue : prête, vidéo refusée, envoi terminé (E08-REQ-13). */
+export const NOTICE_KINDS = ["ready", "rejected", "sent"] as const;
+export type NoticeKind = (typeof NOTICE_KINDS)[number];
+export type NoticeChoices = Record<NoticeKind, boolean>;
+
+export interface NoticeMemory {
+  choices: NoticeChoices;
+  /** Les résultats déjà passés, annoncés ou non : aucun ne ressort (E08-REQ-12). */
+  told: string[];
 }
 
 export interface State {
@@ -92,4 +105,5 @@ export interface State {
   session: Session | null;
   seen: Seen;
   prefs: Preferences;
+  notices: NoticeMemory;
 }

@@ -154,7 +154,13 @@ et chacun n'est effacé du téléphone qu'une fois reçu en entier. « Mes missi
 l'état de chaque rue filmée. L'envoi continue quand l'application passe à l'arrière-plan ; fermée, elle reprend à
 sa prochaine ouverture.
 
-Les réglages, ouverts depuis l'onglet Compte, réunissent l'adresse du serveur, la langue (français ou anglais), le
+Après la première rue filmée, elle propose une seule fois de prévenir quand une rue est prête ou une vidéo refusée.
+Rien ne passe par Internet : le téléphone crée la notification quand il retrouve le serveur. Application fermée,
+Android la réveille au mieux toutes les 15 minutes, la nouvelle peut donc arriver en retard. Toucher la
+notification ouvre la visite de la rue, ou la raison du refus.
+
+Les réglages, ouverts depuis l'onglet Compte, réunissent l'adresse du serveur, les notifications (rue prête, vidéo
+refusée, envoi terminé), la langue (français ou anglais), le
 thème (clair ou sombre), les bons gestes, la présentation et les crédits. Sans choix, la langue et le thème sont
 ceux du téléphone ; une autre langue donne le français. La carte suit les mêmes choix ; la caméra et la visite
 restent sombres.

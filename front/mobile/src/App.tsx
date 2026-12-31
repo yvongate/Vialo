@@ -1,12 +1,11 @@
 /** L'application : ce que les écrans partagent, les trois onglets et l'écran du dessus. */
 import { useFonts } from "expo-font";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, BackHandler, StatusBar, StyleSheet, useColorScheme, View } from "react-native";
 
 import { getLocale, getInsets } from "../modules/vialo-system/index.ts";
-import { onUploadEvent, uploader } from "../modules/vialo-upload/index.ts";
+import { onUploadEvent } from "../modules/vialo-upload/index.ts";
 import { createAccounts } from "./logic/accounts.ts";
-import { createApi } from "./logic/api.ts";
 import { toFilm } from "./logic/format.ts";
 import { createMissions } from "./logic/missions.ts";
 import {
@@ -21,11 +20,12 @@ import {
   startRoute,
   type Tab,
 } from "./logic/navigation.ts";
+import { openNotice, parseNoticeData, shouldOffer } from "./logic/notices.ts";
 import { langOf, themeOf } from "./logic/preferences.ts";
-import { createStore } from "./logic/store.ts";
 import type { Direction } from "./logic/types.ts";
-import { createUploads } from "./logic/uploads.ts";
-import { stateStorage, videoFiles } from "./platform/files.ts";
+import { videoFiles } from "./platform/files.ts";
+import { onNoticeOpened } from "./platform/notifications.ts";
+import { api, notices, store, uploads } from "./platform/services.ts";
 import { TabBar } from "./ui/components/TabBar.tsx";
 import { VMark } from "./ui/components/VMark.tsx";
 import { type Ui, UiContext } from "./ui/context.ts";
@@ -40,6 +40,8 @@ import { IntroScreen } from "./ui/screens/IntroScreen.tsx";
 import { LanguageScreen } from "./ui/screens/LanguageScreen.tsx";
 import { MapScreen } from "./ui/screens/MapScreen.tsx";
 import { MissionsScreen } from "./ui/screens/MissionsScreen.tsx";
+import { NoticeOfferScreen } from "./ui/screens/NoticeOfferScreen.tsx";
+import { NoticesScreen } from "./ui/screens/NoticesScreen.tsx";
 import { SettingsScreen } from "./ui/screens/SettingsScreen.tsx";
 import { SignScreen } from "./ui/screens/SignScreen.tsx";
 import { TrackingScreen } from "./ui/screens/TrackingScreen.tsx";
@@ -71,11 +73,6 @@ function Root() {
   const phoneScheme = useColorScheme();
   const [locale] = useState(getLocale);
   const [insets, setInsets] = useState({ top: StatusBar.currentHeight ?? 0, bottom: 0 });
-  const [store] = useState(() => createStore(stateStorage));
-  const [api] = useState(
-    () => () => createApi(store.get().server!, (url, init) => fetch(url, init)),
-  );
-  const [uploads] = useState(() => createUploads({ store, api, uploader, files: videoFiles }));
   const [missions] = useState(() => createMissions(store, api, videoFiles, uploads));
   const [accounts] = useState(() => createAccounts(store, api, videoFiles, uploads));
   const [route, setRoute] = useState<Route>(() => {
@@ -87,6 +84,8 @@ function Root() {
   const lang = langOf(prefs, locale);
   const scheme = themeOf(prefs, phoneScheme);
   const [isVisiting, setVisiting] = useState(false);
+  /** La rue qu'une notification touchée demande à visiter. */
+  const [visit, setVisit] = useState<string | null>(null);
 
   useEffect(
     () =>
@@ -94,14 +93,14 @@ function Root() {
         setHeld(store.get().held);
         setPrefs(store.get().prefs);
       }),
-    [store],
+    [],
   );
   useEffect(() => {
     getInsets().then(setInsets, () => {});
   }, []);
 
   // Les envois continuent hors de l'écran : leurs nouvelles arrivent du module.
-  useEffect(() => onUploadEvent((event) => void uploads.handle(event).catch(() => {})), [uploads]);
+  useEffect(() => onUploadEvent((event) => void uploads.handle(event).catch(() => {})), []);
 
   const current = useRef(route);
   current.current = route;
@@ -120,23 +119,51 @@ function Root() {
       return previous !== null;
     });
     return () => listener.remove();
-  }, [store]);
+  }, []);
+
+  // Une notification touchée ouvre sa rue, ou la raison du refus (E08-REQ-12).
+  useEffect(
+    () =>
+      onNoticeOpened((data) => {
+        const notice = parseNoticeData(data);
+        if (!notice) return;
+        const opened = openNotice(current.current, notice);
+        setRoute(opened.route);
+        if (opened.visit) setVisit(opened.visit);
+      }),
+    [],
+  );
+
+  // La première rue filmée, on propose les notifications, une fois la caméra fermée (E08-REQ-11).
+  const isOfferDue = shouldOffer(useSyncExternalStore(store.subscribe, store.get));
+  const offered = useRef(false);
+  useEffect(() => {
+    if (!isOfferDue || route.over || offered.current) return;
+    offered.current = true;
+    setRoute(openOver(route, { name: "offer" }));
+  }, [isOfferDue, route]);
 
   // Ce qui attend part quand le serveur répond : au retour dans l'application, après un tournage,
   // puis toutes les 10 secondes.
   const isFilming = route.over?.name === "camera";
   useEffect(() => {
     const sync = () => void uploads.sync().catch(() => {});
-    sync();
+    // L'autorisation a pu changer dans les réglages du téléphone.
+    const wake = () => {
+      sync();
+      void notices.watch().catch(() => {});
+      void notices.announce();
+    };
+    wake();
     const timer = setInterval(sync, 10_000);
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") sync();
+      if (state === "active") wake();
     });
     return () => {
       clearInterval(timer);
       listener.remove();
     };
-  }, [uploads, isFilming]);
+  }, [isFilming]);
 
   const ui = useMemo<Ui>(
     () => ({
@@ -150,10 +177,11 @@ function Root() {
       missions,
       accounts,
       uploads,
+      notices,
       api,
       onBack,
     }),
-    [lang, scheme, locale, insets, store, missions, accounts, uploads, api, onBack],
+    [lang, scheme, locale, insets, missions, accounts, onBack],
   );
 
   const { tab, over } = route;
@@ -192,6 +220,8 @@ function Root() {
               onSignIn={signToReserve}
               isVisiting={isVisiting}
               onVisit={setVisiting}
+              visit={visit}
+              onVisitOpened={() => setVisit(null)}
             />
           </View>
           {tab === "missions" && !over && (
@@ -213,9 +243,11 @@ function Root() {
           <View style={[StyleSheet.absoluteFill, { backgroundColor: ui.colors.bg }]}>
             {over.name === "intro" && <IntroScreen onDone={leaveIntro} />}
             {over.name === "address" && <AddressScreen onDone={closeOver} />}
+            {over.name === "offer" && <NoticeOfferScreen onDone={closeOver} />}
             {over.name === "settings" && over.page === "list" && (
               <SettingsScreen onOpen={openFromSettings} onClose={closeOver} />
             )}
+            {over.name === "settings" && over.page === "notifications" && <NoticesScreen onClose={closeOver} />}
             {over.name === "settings" && over.page === "language" && <LanguageScreen onClose={closeOver} />}
             {over.name === "settings" && over.page === "appearance" && (
               <AppearanceScreen onClose={closeOver} />

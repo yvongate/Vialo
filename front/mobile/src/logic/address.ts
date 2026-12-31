@@ -28,6 +28,10 @@ export const hostOf = (server: string) => server.replace(/^https?:\/\//, "");
 export const pageUrl = (server: string, lang: string, theme: string) =>
   `${server}/?lang=${lang}&theme=${theme}`;
 
+/** La page de visite d'une rue, avec la langue et le thème de l'application. */
+export const visitUrl = (server: string, missionId: string, lang: string, theme: string) =>
+  `${server}/visite/${encodeURIComponent(missionId)}?lang=${lang}&theme=${theme}`;
+
 /** La visite d'une rue, ouverte depuis la carte : elle prend tout l'écran (E04-REQ-04). */
 export const isVisit = (url: string, server: string) => url.startsWith(`${server}/visite/`);
 

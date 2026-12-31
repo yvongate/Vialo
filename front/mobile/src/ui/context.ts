@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import type { Accounts } from "../logic/accounts.ts";
 import type { Api } from "../logic/api.ts";
 import type { Missions } from "../logic/missions.ts";
+import type { Notices } from "../logic/notices.ts";
 import type { Lang, Theme } from "../logic/preferences.ts";
 import type { Store } from "../logic/store.ts";
 import type { Uploads } from "../logic/uploads.ts";
@@ -22,6 +23,7 @@ export interface Ui {
   missions: Missions;
   accounts: Accounts;
   uploads: Uploads;
+  notices: Notices;
   /** Le client du serveur saisi. */
   api(): Api;
   /** L'écran visible prend le retour d'Android ; il rend `true` s'il s'en occupe. */

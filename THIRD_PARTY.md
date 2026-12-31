@@ -27,6 +27,8 @@ ils sont téléchargés à l'installation. Seuls les polices et les tracés des 
 | [React Native](https://github.com/facebook/react-native) et [React](https://github.com/facebook/react) | écrans natifs | MIT, © Meta Platforms, Inc. |
 | [react-native-webview](https://github.com/react-native-webview/react-native-webview) | affiche la page de la carte | MIT |
 | [expo-location](https://github.com/expo/expo/tree/main/packages/expo-location) | la position GPS d'une rue filmée | MIT, © 650 Industries, Inc. |
+| [expo-notifications](https://github.com/expo/expo/tree/main/packages/expo-notifications) | notifications créées par le téléphone, sans service sur Internet | MIT, © 650 Industries, Inc. |
+| [expo-background-task](https://github.com/expo/expo/tree/main/packages/expo-background-task) et [expo-task-manager](https://github.com/expo/expo/tree/main/packages/expo-task-manager) | réveil en arrière-plan pour demander ce que deviennent les rues | MIT, © 650 Industries, Inc. |
 | [tus-android-client](https://github.com/tus/tus-android-client) et [tus-java-client](https://github.com/tus/tus-java-client) | envoi de la vidéo avec reprise, dans notre module Kotlin | MIT |
 | [CameraX](https://developer.android.com/media/camera/camerax) | aperçu et enregistrement vidéo, dans notre module Kotlin | Apache 2.0, The Android Open Source Project |
 

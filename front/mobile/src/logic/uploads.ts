@@ -50,6 +50,9 @@ export interface Live {
 export interface Uploads {
   /** Le tour régulier, quand l'application est à l'écran. */
   sync(): Promise<void>;
+  /** Le même tour sans rien envoyer : au réveil en arrière-plan, où l'on ne fait que demander ce
+   * que deviennent les rues (E08-REQ-12). */
+  check(): Promise<void>;
   handle(event: UploadEvent): Promise<void>;
   cancel(missionId: string): Promise<void>;
   /** Rien ne part de cette mission tant que la caméra la filme, ou que son compte se supprime ;
@@ -85,6 +88,8 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
   const filming = new Set<string>();
   let running: Promise<void> | null = null;
   let again = false;
+  /** Un envoi est demandé pour le tour à venir. */
+  let isPostAsked = false;
 
   function setLive(next: Live): void {
     live = next;
@@ -218,7 +223,7 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
     }
   }
 
-  async function pass(): Promise<void> {
+  async function pass(canPost: boolean): Promise<void> {
     const { server, held } = store.get();
     if (!server) return;
     setLive({ ...live, active: new Set(await uploader.active()) });
@@ -231,7 +236,7 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
       if (essay === null || store.find(missionId)?.reservationId !== reservationId) continue;
       apply(missionId, essay);
       const mission = store.find(missionId);
-      if (!mission || essay === "unknown" || filming.has(missionId)) continue;
+      if (!canPost || !mission || essay === "unknown" || filming.has(missionId)) continue;
       for (const recording of mission.recordings) {
         const key = uploadKey(missionId, recording);
         if (recording.upload?.isReceived || isListed(essay, recording)) continue;
@@ -252,7 +257,8 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
   }
 
   /** Un tour à la fois ; une demande pendant un tour en lance un autre juste après. */
-  function run(): Promise<void> {
+  function run(canPost = true): Promise<void> {
+    isPostAsked ||= canPost;
     if (running) {
       again = true;
       return running;
@@ -261,13 +267,17 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
       try {
         do {
           again = false;
-          await pass();
+          const isPosting = isPostAsked;
+          isPostAsked = false;
+          await pass(isPosting);
         } while (again);
       } catch (error) {
         // Sans serveur, tout attend le prochain tour.
         if (!(error instanceof Unreachable)) throw error;
       } finally {
         running = null;
+        // Une demande restée sans tour ne doit pas faire envoyer le prochain réveil.
+        isPostAsked = false;
       }
     })();
     return running;
@@ -285,6 +295,7 @@ export function createUploads({ store, api, uploader, files }: UploadDeps): Uplo
       heldBack.clear();
       return run();
     },
+    check: () => run(false),
     async handle(event) {
       const found = locate(event.key);
       if (event.type === "progress") {

@@ -21,7 +21,7 @@ const PHONE: Resources = { freeBytes: 2_000_000_000, batteryPercent: 80, isCharg
 
 const ready = (change: Partial<Preparation> = {}) =>
   beforeFilming({
-    seen: { intro: true, gestures: true, access: true },
+    seen: { intro: true, gestures: true, access: true, notifications: false },
     mission: MANGUIERS,
     direction: "out",
     resources: PHONE,
@@ -63,7 +63,7 @@ test("les gestes puis les accès sont montrés au premier tournage, et plus ensu
 test("un état écrit avant la présentation se relit, et rien n'y est tenu pour vu", () => {
   const old = JSON.stringify({ version: 1, server: SERVER, held: [] });
   const { seen } = createStore({ read: () => [old], write: () => {} }).get();
-  assert.deepEqual(seen, { intro: false, gestures: false, access: false });
+  assert.deepEqual(seen, { intro: false, gestures: false, access: false, notifications: false });
 });
 
 test("760 Mo pour 180 m aller et retour ; la moitié quand il ne reste qu'un sens à écrire", () => {

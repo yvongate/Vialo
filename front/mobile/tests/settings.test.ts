@@ -15,6 +15,7 @@ test("chaque ligne s'ouvre au-dessus des réglages ; le retour y ramène, puis a
   const settings = openOver(showTab("account"), LIST);
   const rows: Over[] = [
     { name: "address" },
+    { name: "settings", page: "notifications" },
     { name: "settings", page: "language" },
     { name: "settings", page: "appearance" },
     { name: "settings", page: "gestures" },

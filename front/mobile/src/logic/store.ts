@@ -1,6 +1,16 @@
 /** Ce que l'application garde d'un lancement à l'autre : un seul fichier JSON. */
 import { type Preferences, readPreferences } from "./preferences.ts";
-import type { Direction, HeldMission, Recording, Seen, SentMission, Session, State } from "./types.ts";
+import type {
+  Direction,
+  HeldMission,
+  NoticeChoices,
+  NoticeMemory,
+  Recording,
+  Seen,
+  SentMission,
+  Session,
+  State,
+} from "./types.ts";
 
 export interface StateStorage {
   /** Contenus à essayer, du meilleur au dernier recours. */
@@ -17,6 +27,9 @@ export interface Store {
   markSeen(what: keyof Seen): void;
   /** La langue et le thème choisis dans les réglages. */
   setPreferences(change: Partial<Preferences>): void;
+  setNoticeChoices(change: Partial<NoticeChoices>): void;
+  /** Ces résultats sont passés : ils ne s'annonceront plus. */
+  markTold(ids: string[]): void;
   /** `null` : déconnecté. */
   setSession(session: Session | null): void;
   /** Garde une réservation ; l'ancien essai de la rue disparaît de la liste. */
@@ -39,6 +52,17 @@ const seenIn = (value: Partial<Seen> | undefined): Seen => ({
   intro: value?.intro === true,
   gestures: value?.gestures === true,
   access: value?.access === true,
+  notifications: value?.notifications === true,
+});
+
+/** Au départ : rue prête et vidéo refusée, l'envoi terminé coupé. */
+const noticesIn = (value: Partial<NoticeMemory> | undefined): NoticeMemory => ({
+  choices: {
+    ready: value?.choices?.ready !== false,
+    rejected: value?.choices?.rejected !== false,
+    sent: value?.choices?.sent === true,
+  },
+  told: Array.isArray(value?.told) ? value.told : [],
 });
 
 const EMPTY: State = {
@@ -49,6 +73,7 @@ const EMPTY: State = {
   session: null,
   seen: seenIn(undefined),
   prefs: readPreferences(undefined),
+  notices: noticesIn(undefined),
 };
 
 /** La session du serveur actuel. Après un changement d'adresse, le jeton de l'ancien serveur n'est
@@ -74,7 +99,8 @@ function parse(content: string): State | null {
     const sent = Array.isArray(value.sent) ? value.sent : [];
     const session = isSession(value.session) ? value.session : null;
     const [seen, prefs] = [seenIn(value.seen), readPreferences(value.prefs)];
-    return { version: 1, server, held: value.held, sent, session, seen, prefs };
+    const notices = noticesIn(value.notices);
+    return { version: 1, server, held: value.held, sent, session, seen, prefs, notices };
   } catch {
     return null;
   }
@@ -106,6 +132,15 @@ export function createStore(storage: StateStorage): Store {
     markSeen: (what) => set({ ...state, seen: { ...state.seen, [what]: true } }),
     setSession: (session) => set({ ...state, session }),
     setPreferences: (change) => set({ ...state, prefs: { ...state.prefs, ...change } }),
+    setNoticeChoices(change) {
+      const choices = { ...state.notices.choices, ...change };
+      set({ ...state, notices: { ...state.notices, choices } });
+    },
+    markTold(ids) {
+      const told = [...new Set([...state.notices.told, ...ids])];
+      if (told.length === state.notices.told.length) return;
+      set({ ...state, notices: { ...state.notices, told } });
+    },
     erase(pseudo) {
       const held = state.held.filter((mission) => !belongsTo(mission, pseudo));
       const sent = state.sent.filter((mission) => !belongsTo(mission, pseudo));

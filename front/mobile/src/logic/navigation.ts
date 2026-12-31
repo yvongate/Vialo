@@ -6,10 +6,12 @@ export type Tab = "map" | "missions" | "account";
 export type SignMode = "signup" | "signin";
 
 /** La liste des réglages, puis ce qu'elle ouvre sans quitter les réglages. */
-export type SettingsPage = "list" | "language" | "appearance" | "gestures" | "about";
+export type SettingsPage = "list" | "notifications" | "language" | "appearance" | "gestures" | "about";
 
 export type Over =
   | { name: "intro" }
+  /** La proposition des notifications, après la première rue filmée. */
+  | { name: "offer" }
   | { name: "settings"; page: SettingsPage }
   | { name: "address" }
   /** Créer un compte ou se connecter ; avec une rue, la réserver ensuite. */

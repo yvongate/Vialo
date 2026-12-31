@@ -190,4 +190,6 @@ mark("icon.png", 1024, 0.52, { background: NIGHT });
 mark("adaptive-foreground.png", 1024, 0.36);
 mark("adaptive-monochrome.png", 1024, 0.36, { orange: "#ffffff", green: "#ffffff" });
 mark("splash-logo.png", 1152, 0.42);
+// Android ne garde que la forme de cette petite icône, dans la barre d'état.
+mark("notification-icon.png", 96, 0.85, { orange: "#ffffff", green: "#ffffff" });
 street("rue.png");

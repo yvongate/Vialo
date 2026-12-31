@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 
-import { hostOf, isFromServer, isVisit, pageUrl } from "../../logic/address.ts";
+import { hostOf, isFromServer, isVisit, pageUrl, visitUrl } from "../../logic/address.ts";
 import { createBridge } from "../../logic/bridge.ts";
 import { Button } from "../components/Button.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
@@ -22,6 +22,9 @@ export interface MapScreenProps {
   /** La page montre la visite d'une rue : sombre, sans les onglets. */
   isVisiting: boolean;
   onVisit: (isVisiting: boolean) => void;
+  /** Une rue à visiter, demandée hors de la page (une notification touchée). */
+  visit: string | null;
+  onVisitOpened: () => void;
 }
 
 // Ses types donnent `never` à ses propriétés quand son paramètre reste par défaut.
@@ -38,6 +41,8 @@ export function MapScreen({
   onSignIn,
   isVisiting,
   onVisit,
+  visit,
+  onVisitOpened,
 }: MapScreenProps) {
   const { t, lang, scheme, colors, insets, store, missions, api, onBack } = useUi();
   const { server, held } = useStored();
@@ -55,6 +60,9 @@ export function MapScreen({
   openMissions.current = onOpenMissions;
   const signIn = useRef(onSignIn);
   signIn.current = onSignIn;
+  /** La rue à visiter attend que la page soit là ; `loaded` : l'adresse de la page affichée. */
+  const asked = useRef<string | null>(null);
+  const loaded = useRef<string | null>(null);
 
   const bridge = useMemo(
     () =>
@@ -92,8 +100,27 @@ export function MapScreen({
 
   // Sans page affichée, il n'y a plus de visite.
   useEffect(() => {
-    if (load !== "ready") onVisit(false);
+    if (load !== "ready") {
+      loaded.current = null;
+      onVisit(false);
+    }
   }, [load, onVisit]);
+
+  const url = server ? pageUrl(server, look.lang, look.scheme) : null;
+
+  /** La visite demandée s'ouvre depuis la page : le retour ramène à la carte, comme d'habitude. */
+  function openAsked() {
+    if (!server || !asked.current || loaded.current !== url) return;
+    const address = visitUrl(server, asked.current, look.lang, look.scheme);
+    web.current?.injectJavaScript(`location.assign(${JSON.stringify(address)});true;`);
+    asked.current = null;
+  }
+  useEffect(() => {
+    if (!visit) return;
+    asked.current = visit;
+    onVisitOpened();
+    openAsked();
+  }, [visit]);
 
   // La fiche ouverte et la visite sont des entrées de l'historique de la page : le retour les ferme.
   useEffect(() => {
@@ -119,7 +146,7 @@ export function MapScreen({
     );
   }
 
-  if (load !== "ready") {
+  if (load !== "ready" || !url) {
     return (
       <View style={frame}>
         <View style={styles.panel}>
@@ -145,12 +172,11 @@ export function MapScreen({
     );
   }
 
-  const url = pageUrl(server, look.lang, look.scheme);
   // La visite est sombre dans les deux thèmes, et ses commandes restent au-dessus du bas.
-  const visit = isVisiting && { backgroundColor: palettes.dark.bg, paddingBottom: insets.bottom };
+  const visitFrame = isVisiting && { backgroundColor: palettes.dark.bg, paddingBottom: insets.bottom };
 
   return (
-    <View style={[frame, visit]}>
+    <View style={[frame, visitFrame]}>
       <Web
         // Une page neuve : le retour ne doit pas revenir à celle de l'ancienne langue.
         key={url}
@@ -164,6 +190,10 @@ export function MapScreen({
         onNavigationStateChange={(navigation) => {
           canGoBack.current = navigation.canGoBack;
           onVisit(isVisit(navigation.url, server));
+        }}
+        onLoad={() => {
+          loaded.current = url;
+          openAsked();
         }}
         onError={() => setLoad("offline")}
         onHttpError={({ nativeEvent }) => setLoad(nativeEvent.statusCode === 503 ? "pages" : "offline")}
