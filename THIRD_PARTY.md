@@ -18,6 +18,7 @@ ils sont téléchargés à l'installation. Seuls les polices et les tracés des 
 | [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) | dessine la carte | [BSD 3-Clause](https://github.com/maplibre/maplibre-gl-js/blob/v6.23.1/LICENSE.txt), © MapLibre contributors |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | tracé et noms des rues (`back/api/missions.geojson`, copié dans ce dépôt) et données du fond de carte | ODbL 1.0, © les contributeurs d'OpenStreetMap |
 | [OpenFreeMap](https://openfreemap.org/) et [OpenMapTiles](https://openmaptiles.org/) | tuiles et lettres du fond de carte, chargées à l'affichage | service libre ; schéma © OpenMapTiles (CC BY 4.0) |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | dessine le code QR qui fait visiter une rue | MIT, © 2009 Kazuhiko Arase |
 
 ## Application Android
 

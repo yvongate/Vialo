@@ -17,9 +17,13 @@ En développement, lancer aussi `vialo-api serve` : la page lui demande les rues
 seulement. Dans l'application, elle demande à celle-ci de réserver, filmer ou abandonner (voir « Carte vers
 application » dans [la conception du serveur](../docs/architecture-serveur.md)).
 
+La fiche d'une rue faite propose « Partager » : un code QR et un lien vers sa visite, à ouvrir sur le Wi-Fi du
+serveur, sans compte. Le serveur ne répond pas aux autres réseaux, et aucune image de la rue n'est jointe. Ouverte
+par `localhost`, la page ne propose pas le partage : ouvrez-la par l'adresse du PC sur le réseau.
+
 - `src/carte/` : l'écran (`main.ts`), la carte MapLibre (`map.ts`) et ce qu'elle montre (`model.ts`).
 - `src/common/` : textes en deux langues, langue et thème, messages avec l'application, appels à l'API.
-- `components/` : boutons, fiche, confirmation, compteur, légende. `styles/` : jetons de
+- `components/` : boutons, fiche, confirmation, compteur, légende, code QR. `styles/` : jetons de
   [DESIGN.md](../DESIGN.md) et polices.
 
 ## La visite

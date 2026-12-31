@@ -27,6 +27,8 @@
   --plate-text: #ffffff;
   --record: #ff4b3e;            /* déclencheur et témoin d'enregistrement */
   --focus: #1b66d1;
+  --qr-ink: #13231c;            /* code QR : encre sur blanc, dans les deux thèmes */
+  --qr-paper: #ffffff;
   --scrim: rgba(19, 35, 28, 0.6);   /* derrière une confirmation */
 
   /* Fond de carte */
@@ -86,6 +88,8 @@
   --touch-min: 48px;
   --button-height: 56px;
   --panel-width: 390px;         /* fiche et compteur sur un écran large */
+  --qr-size: 248px;
+  --qr-size-short: 192px;       /* écran bas : « Copier le lien » reste visible sans défiler */
 }
 
 /* Caméra et visite : la rue porte la couleur, l'interface est sombre.

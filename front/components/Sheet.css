@@ -41,6 +41,10 @@
 .sheet__close:hover { background: var(--surface); }
 .sheet__close:active { transform: scale(0.98); }
 
+@media (max-width: 899px) {
+  .sheet--tall .sheet__body { max-height: calc(100dvh - var(--space-16) - var(--space-8)); }
+}
+
 @media (min-width: 900px) {
   .sheet__body {
     top: var(--space-6);

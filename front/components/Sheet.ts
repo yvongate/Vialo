@@ -7,11 +7,13 @@ export interface SheetProps {
   closeLabel: string;
   onClose: () => void;
   photo?: { src: string; alt: string } | null;
+  /** Sur un téléphone, la fiche monte jusque sous le bouton de fermeture. */
+  isTall?: boolean;
   children: (Node | null)[];
 }
 
 /** La fiche : en bas de l'écran d'un téléphone, à gauche d'un écran large. */
-export function Sheet({ title, closeLabel, onClose, photo, children }: SheetProps) {
+export function Sheet({ title, closeLabel, onClose, photo, isTall, children }: SheetProps) {
   const close = el("button", { type: "button", class: "sheet__close", "aria-label": closeLabel }, icon("close"));
   close.addEventListener("click", onClose);
   const handle = el("div", { class: "sheet__handle", "aria-hidden": "true" });
@@ -40,7 +42,7 @@ export function Sheet({ title, closeLabel, onClose, photo, children }: SheetProp
 
   return el(
     "section",
-    { class: "sheet", "aria-labelledby": "sheet-title" },
+    { class: isTall ? "sheet sheet--tall" : "sheet", "aria-labelledby": "sheet-title" },
     close,
     el("div", { class: "sheet__body" }, handle, figure, heading, ...children),
   );

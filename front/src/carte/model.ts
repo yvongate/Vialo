@@ -61,7 +61,7 @@ export function photoUrl(mission: Mission): string | null {
 }
 
 export interface Action {
-  kind: "reserve" | "film" | "abandon" | "close" | "show" | "visit";
+  kind: "reserve" | "film" | "abandon" | "close" | "show" | "visit" | "share";
   label: string;
   variant: "film" | "visit" | "primary" | "second" | "danger";
   /** La rue à montrer, pour `show`. */
@@ -87,13 +87,15 @@ export interface Context {
   missions: Mission[];
   held: ReadonlySet<string>;
   inApp: boolean;
+  /** Faux quand l'adresse de la page ne vaut que pour cette machine (`localhost`). */
+  canShare: boolean;
   /** Code de la dernière erreur envoyée par l'application pour cette rue. */
   failure: string | null;
   texts: Texts;
 }
 
 /** La fiche d'une rue. Hors de l'application, aucune action ne change une mission. */
-export function card(mission: Mission, { missions, held, inApp, failure, texts }: Context): Card {
+export function card(mission: Mission, { missions, held, inApp, canShare, failure, texts }: Context): Card {
   const status = statusOf(mission, held);
   const refused = isRefused(mission);
   const result: Card = {
@@ -133,6 +135,7 @@ export function card(mission: Mission, { missions, held, inApp, failure, texts }
     result.actions.push({ kind: "close", label: texts.backToMap, variant: "second" });
   } else if (activeScene(mission)) {
     result.actions.push({ kind: "visit", label: texts.visit, variant: "visit" });
+    if (canShare) result.actions.push({ kind: "share", label: texts.share, variant: "second" });
   }
   if (failure === "mission_not_free") {
     result.notice = { tone: "neutral", title: texts.tooLateTitle, body: texts.tooLateBody };

@@ -24,11 +24,14 @@ const done: Mission = {
 };
 
 const actions = (mission: Mission, inApp: boolean) =>
-  card(mission, { missions: [mission], held: new Set(), inApp, failure: null, texts: TEXTS.fr }).actions;
+  card(mission, { missions: [mission], held: new Set(), inApp, canShare: true, failure: null, texts: TEXTS.fr }).actions;
 
 test("la fiche d'une rue faite propose la visite, dans un navigateur et dans l'application", () => {
   for (const inApp of [false, true]) {
-    assert.deepEqual(actions(done, inApp).map((a) => [a.kind, a.label]), [["visit", "Visiter la rue"]]);
+    assert.deepEqual(actions(done, inApp).map((a) => [a.kind, a.label]), [
+      ["visit", "Visiter la rue"],
+      ["share", "Partager"],
+    ]);
   }
   assert.deepEqual(actions({ ...done, state: "computing" }, true).map((a) => a.kind), ["close"]);
   assert.deepEqual(actions({ ...done, captures: [] }, true), []);

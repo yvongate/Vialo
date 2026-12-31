@@ -1,19 +1,23 @@
 import { el } from "../src/common/dom.ts";
-import { icon } from "./icons.ts";
+import { icon, type IconName } from "./icons.ts";
 import "./Notice.css";
 
 export interface NoticeProps {
-  tone: "danger" | "neutral";
+  /** `info` : une chose à savoir, qui n'est pas annoncée comme une alerte. */
+  tone: "danger" | "neutral" | "info";
+  icon?: IconName;
   title: string;
   body: string;
 }
 
 /** Encart : ce qui s'est passé, et pourquoi. */
-export function Notice({ tone, title, body }: NoticeProps) {
+export function Notice({ tone, icon: name = "alert", title, body }: NoticeProps) {
+  const attributes: Record<string, string> = { class: `notice notice--${tone}` };
+  if (tone !== "info") attributes.role = "alert";
   return el(
     "div",
-    { class: `notice notice--${tone}`, role: "alert" },
-    icon("alert"),
+    attributes,
+    icon(name),
     el("div", {}, el("p", { class: "notice__title" }, title), el("p", {}, body)),
   );
 }

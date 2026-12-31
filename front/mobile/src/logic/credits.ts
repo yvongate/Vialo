@@ -13,6 +13,7 @@ export const CREDITS = [
   ["MapLibre GL JS", "BSD 3-Clause"],
   ["OpenFreeMap", "freeService"],
   ["OpenMapTiles", "CC BY 4.0"],
+  ["qrcode-generator", "MIT"],
   ["Expo", "MIT"],
   ["React Native", "MIT"],
   ["React", "MIT"],

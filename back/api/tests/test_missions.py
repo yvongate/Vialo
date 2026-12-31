@@ -205,6 +205,22 @@ def test_the_api_serves_the_built_pages(tmp_path, storage, streets):
     assert outside.status_code == 404
 
 
+def test_a_shared_visit_link_opens_without_account_on_the_local_network_only(
+    tmp_path, storage, streets
+):
+    pages = tmp_path / "dist"
+    (pages / "assets").mkdir(parents=True)
+    (pages / "visite.html").write_text("<title>visite</title>", "utf-8")
+    app = create_app(storage, streets=streets, pages_dir=pages)
+
+    with TestClient(app, client=("192.168.1.42", 5000)) as neighbour:
+        link = f"/visite/{first_id(neighbour)}"
+        assert neighbour.get(link).status_code == 200
+    answer = TestClient(app, client=("8.8.8.8", 5000)).get(link)
+
+    assert answer.status_code == 403 and answer.json()["code"] == "local_only"
+
+
 def test_pages_not_built_say_how_to_build_them(tmp_path, storage, streets):
     with TestClient(create_app(storage, streets=streets, pages_dir=tmp_path / "absent")) as client:
         answer = client.get("/")

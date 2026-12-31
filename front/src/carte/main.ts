@@ -5,6 +5,7 @@ import { EmptyState } from "../../components/EmptyState.ts";
 import { Legend } from "../../components/Legend.ts";
 import { Button } from "../../components/Button.ts";
 import { Notice } from "../../components/Notice.ts";
+import { QrCode } from "../../components/QrCode.ts";
 import { Sheet } from "../../components/Sheet.ts";
 import { StateMark } from "../../components/StateMark.ts";
 import "../../styles/base.css";
@@ -13,6 +14,7 @@ import { type AppMessage, connectApp, type Host } from "../common/app.ts";
 import { el } from "../common/dom.ts";
 import { visitUrl } from "../common/pages.ts";
 import { applyPreferences } from "../common/preferences.ts";
+import { copyText, isShareable, shareUrl } from "../common/share.ts";
 import { TEXTS } from "../common/texts.ts";
 import "./carte.css";
 import { StreetMap } from "./map.ts";
@@ -33,6 +35,9 @@ let requests = 0;
 /** La fiche a ajouté une entrée à l'historique : la fermer revient en arrière. L'entrée le dit
  * elle-même, pour le retenir après une visite. */
 let pushed = history.state?.sheet === true;
+/** Le partage recouvre la fiche : une entrée de l'historique, que le retour referme. */
+let sharing = history.state?.share === true;
+const canShare = isShareable(location.hostname);
 
 const lang = applyPreferences(() => map.restyle());
 const texts = TEXTS[lang];
@@ -128,14 +133,22 @@ function renderSheet(mission: Mission | null, list: Mission[]): void {
       missions: list,
       held,
       inApp: app !== null,
+      canShare,
       failure: failure?.id === mission.id ? failure.code : null,
       texts,
     });
   const busy = pending && pending.id === view?.id ? pending.kind : null;
   const focused = (document.activeElement as HTMLElement | null)?.closest('[data-region="sheet"]');
-  if (!paint("sheet", [view, busy], () => view && sheet(view, busy))) return;
-  const isNew = view !== null && view.id !== opened;
-  opened = view?.id ?? null;
+  const link =
+    view && sharing && view.actions.some((action) => action.kind === "share")
+      ? shareUrl(location.origin, view.id)
+      : null;
+  const build = () => view && (link ? shareSheet(view, link) : sheet(view, busy));
+  if (!paint("sheet", [view, busy, link], build)) return;
+  // Le partage d'une rue est une autre fiche que la sienne.
+  const key = view && `${view.id} ${link ?? ""}`;
+  const isNew = key !== null && key !== opened;
+  opened = key;
   // Une nouvelle fiche est annoncée ; une fiche mise à jour ne perd pas le focus.
   if (view && (isNew || focused)) region("sheet").querySelector<HTMLElement>(".sheet__title")?.focus();
 }
@@ -171,11 +184,41 @@ function sheet(view: Card, busy: "reserve" | "abandon" | null): Node {
   });
 }
 
+function shareSheet(view: Card, url: string): Node {
+  const link = el("a", { class: "share-link", href: url }, url);
+  const status = el("p", { class: "share-status", role: "status" });
+  const copy = Button({
+    label: texts.copyLink,
+    variant: "primary",
+    onPress: () => (status.textContent = copyText(url, link, document) ? texts.copied : texts.copyFailed),
+  });
+  return Sheet({
+    title: texts.shareTitle(view.name),
+    closeLabel: texts.closeShare,
+    onClose: close,
+    isTall: true,
+    children: [
+      el("p", { class: "hint" }, texts.shareText),
+      QrCode({ value: url, label: texts.qrLabel(view.name) }),
+      link,
+      Notice({ tone: "info", icon: "lock", title: texts.shareNoticeTitle, body: texts.shareNoticeBody }),
+      el("div", { class: "actions" }, status, copy),
+    ],
+  });
+}
+
+function share(): void {
+  history.pushState({ ...history.state, share: true }, "");
+  sharing = true;
+  render();
+}
+
 /** La page ne réserve rien elle-même : elle le demande à l'application. */
 function act(view: Card, { kind, target }: Action): void {
   if (kind === "close") close();
   else if (kind === "show") select(target!);
   else if (kind === "visit") location.assign(visitUrl(view.id, location.search));
+  else if (kind === "share") share();
   else if (kind === "film") app?.send({ type: "film", mission_id: view.id });
   else if (kind === "reserve") ask("reserve", view.id);
   else {
@@ -246,6 +289,8 @@ async function load(redraw = true): Promise<void> {
 }
 
 function select(id: string): void {
+  // Toucher la carte derrière le partage le referme, sans changer de rue.
+  if (sharing) return history.back();
   if (failure?.id !== id) failure = null;
   if (selected === null) {
     history.pushState({ sheet: true }, "", `#${id}`);
@@ -258,6 +303,7 @@ function select(id: string): void {
 }
 
 function close(): void {
+  if (sharing) return history.back(); // `popstate` revient à la fiche
   if (selected === null) return;
   if (pushed) return history.back(); // `popstate` ferme la fiche
   history.replaceState(null, "", location.pathname + location.search);
@@ -269,6 +315,7 @@ function close(): void {
 addEventListener("popstate", () => {
   selected = location.hash.slice(1) || null;
   pushed = history.state?.sheet === true;
+  sharing = history.state?.share === true;
   failure = null;
   render();
 });

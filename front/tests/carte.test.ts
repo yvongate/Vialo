@@ -26,6 +26,7 @@ const show = (mission: Mission, options: { held?: string[]; inApp?: boolean; fai
     missions: options.missions ?? [mission],
     held: new Set(options.held),
     inApp: options.inApp ?? false,
+    canShare: true,
     failure: options.failure ?? null,
     texts,
   });

@@ -174,7 +174,7 @@ Dans une fiche, la rue choisie porte ses deux bouts, A et B ; les autres passent
 
 **Le choix unique.** Une ligne par choix, rond à droite ; choisi : anneau vert épais.
 
-**Le code QR.** Encre sur blanc, même en thème sombre, avec une marge blanche.
+**Le code QR.** Encre sur blanc, même en thème sombre, avec une marge blanche ; 248 px de côté au plus, 192 px sur un écran de moins de 800 px de haut.
 
 **La flèche au sol.** Chevron blanc en perspective, bord sombre. Au carrefour, une flèche par rue faite, avec sa plaque.
 
