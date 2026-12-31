@@ -12,6 +12,8 @@ STATUSES = {
     "invalid_pseudo": 422,
     "invalid_password": 422,
     "bad_credentials": 401,
+    "bad_reset_code": 401,
+    "reset_code_expired": 410,
 }
 
 
@@ -31,6 +33,17 @@ def create_account(credentials: schemas.Credentials, sessions: SessionsDep) -> N
 def open_session(credentials: schemas.Credentials, sessions: SessionsDep) -> schemas.SessionToken:
     try:
         token, pseudo = accounts.open_session(sessions, credentials.pseudo, credentials.password)
+    except states.StateError as error:
+        raise _refused(error) from None
+    return schemas.SessionToken(token=token, pseudo=pseudo)
+
+
+@router.post("/accounts/password-reset", status_code=201)
+def reset_password(request: schemas.NewPassword, sessions: SessionsDep) -> schemas.SessionToken:
+    try:
+        token, pseudo = accounts.reset_password(
+            sessions, request.pseudo, request.code, request.password
+        )
     except states.StateError as error:
         raise _refused(error) from None
     return schemas.SessionToken(token=token, pseudo=pseudo)

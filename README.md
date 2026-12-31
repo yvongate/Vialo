@@ -20,7 +20,7 @@ carte du quartier, où d'autres la visitent en avançant dans la rue.
 | Regard tout autour là où la personne a fait un tour sur elle-même | essayé avec une scène dessinée ; jamais avec une vraie vidéo |
 | Application Android : réserver une rue et la filmer ([`front/mobile`](front/mobile)) | écrite, jamais construite ni essayée sur un téléphone |
 | Envoi de la vidéo, avec reprise après une coupure | serveur essayé sur PC ; côté téléphone, écrit mais jamais construit |
-| Comptes : un pseudo pour réserver, qui signe la rue sur la carte et la visite | serveur et pages essayés sur PC ; écrans de l'application jamais vus |
+| Comptes : un pseudo pour réserver, qui signe la rue sur la carte et la visite ; un code si le mot de passe est oublié | serveur et pages essayés sur PC ; écrans de l'application jamais vus |
 
 ## De la vidéo à la rue
 
@@ -119,6 +119,17 @@ Réserver demande un compte, un pseudo et un mot de passe, créé dans l'applica
 s'ouvrent sans. Le pseudo signe les rues filmées. La base ne garde que l'empreinte Argon2 du mot de passe et celle
 du jeton de session. Le serveur parle en http : sur le Wi-Fi, le mot de passe et le jeton passent en clair.
 N'y mettez pas un mot de passe qui sert ailleurs.
+
+Vialo n'a pas d'adresse e-mail. Pour un mot de passe oublié, la personne qui tient le serveur affiche un code à six
+chiffres et le donne de la main à la main :
+
+```sh
+uv run --project back/api vialo-api reset-code <pseudo>
+```
+
+Il se saisit dans l'application (« Mot de passe oublié »), sert une fois, pendant 15 minutes, et s'annule après cinq
+codes faux. Le nouveau mot de passe ferme les sessions déjà ouvertes du compte. La base ne garde que l'empreinte du
+code.
 
 Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoyer la vidéo.
 

@@ -65,7 +65,8 @@ def test_a_database_from_before_the_accounts_keeps_its_streets_and_rules(tmp_pat
     """La migration 0002 reconstruit la table des missions : rien ne doit s'y perdre."""
     migrations = tmp_path / "migrations"
     shutil.copytree(db.MIGRATIONS, migrations, ignore=shutil.ignore_patterns("__pycache__"))
-    (migrations / "versions" / "0002_accounts.py").unlink()
+    for later in ("0002_accounts.py", "0003_password_reset.py"):
+        (migrations / "versions" / later).unlink()
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(db, "MIGRATIONS", migrations)
         db.open_database(storage)
@@ -82,7 +83,26 @@ def test_a_database_from_before_the_accounts_keeps_its_streets_and_rules(tmp_pat
         assert row == ("Rue A", "done", None)
         with pytest.raises(sqlite3.IntegrityError):
             base.execute("UPDATE mission SET state = 'perdue'")
-    assert (storage.root / "db.sqlite.avant-0002").is_file()
+    assert (storage.root / "db.sqlite.avant-0003").is_file()
+
+
+def test_a_database_from_before_the_reset_codes_keeps_its_accounts(tmp_path, storage):
+    migrations = tmp_path / "migrations"
+    shutil.copytree(db.MIGRATIONS, migrations, ignore=shutil.ignore_patterns("__pycache__"))
+    (migrations / "versions" / "0003_password_reset.py").unlink()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(db, "MIGRATIONS", migrations)
+        db.open_database(storage)
+    with closing(sqlite3.connect(storage.database)) as base, base:
+        base.execute("INSERT INTO account VALUES ('a', 'kofi.b', 'x', '2026-12-30 10:00:00')")
+        base.execute("INSERT INTO session VALUES ('t', 'a', '2026-12-30 10:00:00')")
+
+    db.open_database(storage)
+
+    with closing(sqlite3.connect(storage.database)) as base:
+        assert base.execute("SELECT pseudo FROM account").fetchall() == [("kofi.b",)]
+        assert base.execute("SELECT token_hash FROM session").fetchall() == [("t",)]
+        assert base.execute("SELECT COUNT(*) FROM password_reset").fetchone() == (0,)
 
 
 def test_env_file_is_completed_by_the_environment(tmp_path, monkeypatch):

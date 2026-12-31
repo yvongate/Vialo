@@ -278,6 +278,13 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: >
+            code: invalid_password (8 à 128 caractères). Refusé avant de regarder le pseudo et le
+            code, qui reste valable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/accounts/me/deletion:
     post:

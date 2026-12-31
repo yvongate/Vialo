@@ -41,6 +41,8 @@ export interface Api {
   ping(): Promise<void>;
   createAccount(pseudo: string, password: string): Promise<void>;
   openSession(pseudo: string, password: string): Promise<{ pseudo: string; token: string }>;
+  /** Change le mot de passe avec un code de secours ; le serveur ouvre une nouvelle session. */
+  resetPassword(pseudo: string, code: string, password: string): Promise<{ pseudo: string; token: string }>;
   closeSession(sessionToken: string): Promise<void>;
   /** Les rues faites qui portent ce pseudo. */
   streetsOf(pseudo: string): Promise<Street[]>;
@@ -86,26 +88,30 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
   /** Un autre service à cette adresse répond aussi 200 : la forme de la réponse compte. */
   const unexpected = () => new ApiError(200, "bad_response");
   const bearer = (sessionToken: string) => ({ Authorization: `Bearer ${sessionToken}` });
-  const credentials = (pseudo: string, password: string): RequestInit => ({
+  const post = (body: Record<string, string>): RequestInit => ({
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ pseudo, password }),
+    body: JSON.stringify(body),
   });
+  /** La session que le serveur vient d'ouvrir. */
+  const opened = (answer: unknown) => {
+    const body = answer as { pseudo?: unknown; token?: unknown } | null;
+    if (typeof body?.pseudo !== "string" || typeof body.token !== "string") throw unexpected();
+    return { pseudo: body.pseudo, token: body.token };
+  };
 
   return {
     async ping() {
       if (!Array.isArray(await call("/api/missions"))) throw unexpected();
     },
     async createAccount(pseudo, password) {
-      await call("/api/accounts", credentials(pseudo, password));
+      await call("/api/accounts", post({ pseudo, password }));
     },
     async openSession(pseudo, password) {
-      const body = (await call("/api/sessions", credentials(pseudo, password))) as {
-        pseudo?: unknown;
-        token?: unknown;
-      } | null;
-      if (typeof body?.pseudo !== "string" || typeof body.token !== "string") throw unexpected();
-      return { pseudo: body.pseudo, token: body.token };
+      return opened(await call("/api/sessions", post({ pseudo, password })));
+    },
+    async resetPassword(pseudo, code, password) {
+      return opened(await call("/api/accounts/password-reset", post({ pseudo, code, password })));
     },
     async closeSession(sessionToken) {
       await call("/api/sessions", { method: "DELETE", headers: bearer(sessionToken) });

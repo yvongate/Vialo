@@ -99,6 +99,19 @@ class LoginSession(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
 
 
+class PasswordReset(Base):
+    """Le code de secours d'un compte, un seul à la fois. Seule son empreinte est gardée."""
+
+    __tablename__ = "password_reset"
+
+    account_id: Mapped[str] = mapped_column(
+        ForeignKey("account.id", ondelete="CASCADE"), primary_key=True
+    )
+    code_hash: Mapped[str]
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    failed_attempts: Mapped[int] = mapped_column(default=0)
+
+
 class Capture(Base):
     __tablename__ = "capture"
     __table_args__ = (

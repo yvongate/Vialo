@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createAccounts } from "../src/logic/accounts.ts";
+import { codeDigits, createAccounts, formatCode } from "../src/logic/accounts.ts";
 import { ApiError, createApi } from "../src/logic/api.ts";
 import { createBridge } from "../src/logic/bridge.ts";
 import { createMissions } from "../src/logic/missions.ts";
@@ -39,6 +39,43 @@ test("pseudo pris, puis mauvais mot de passe : refus, personne n'est connecté",
   await assert.rejects(accounts.create("KOFI.B", "un-autre-secret"), code("pseudo_taken"));
   await assert.rejects(accounts.signIn("kofi.b", "faux-mot-de-passe"), code("bad_credentials"));
   assert.equal(session(), null);
+});
+
+test("code de secours : le nouveau mot de passe connecte, l'ancien ne marche plus", async () => {
+  const { server, accounts, storage, session, missions, store } = phone();
+  server.resetCodes.set("kofi.b", { code: "418207", isExpired: false });
+
+  await accounts.resetPassword("Kofi.B", codeDigits("418 207"), "un-nouveau-secret");
+
+  assert.equal(session()!.pseudo, "kofi.b", "le pseudo tel que le serveur l'a gardé");
+  assert.ok(!storage.content!.includes("un-nouveau-secret") && !storage.content!.includes("418207"));
+  assert.equal(sessionOf(createStore(storage).get())!.token, session()!.token);
+  await missions.reserve(RUE_A);
+  assert.ok(store.find(RUE_A));
+  await assert.rejects(accounts.signIn("kofi.b", "mot-de-passe"), code("bad_credentials"));
+});
+
+test("code faux ou expiré, mot de passe trop court : refus, personne n'est connecté", async () => {
+  const { server, accounts, session } = phone();
+  server.resetCodes.set("kofi.b", { code: "418207", isExpired: false });
+  await assert.rejects(accounts.resetPassword("kofi.b", "000000", "un-nouveau-secret"), code("bad_reset_code"));
+  await assert.rejects(accounts.resetPassword("inconnu", "418207", "un-nouveau-secret"), code("bad_reset_code"));
+  await assert.rejects(accounts.resetPassword("kofi.b", "418207", "court"), code("invalid_password"));
+
+  server.resetCodes.get("kofi.b")!.isExpired = true;
+  await assert.rejects(accounts.resetPassword("kofi.b", "418207", "un-nouveau-secret"), code("reset_code_expired"));
+  assert.equal(session(), null);
+});
+
+test("un code se saisit avec ou sans espace, six chiffres au plus", () => {
+  assert.equal(formatCode("4"), "4");
+  assert.equal(formatCode("418"), "418");
+  assert.equal(formatCode("4182"), "418 2");
+  assert.equal(formatCode("418 207"), "418 207");
+  assert.equal(formatCode("418-2079"), "418 207");
+  assert.equal(codeDigits("418 207"), "418207");
+  assert.equal(codeDigits("004 200"), "004200");
+  assert.equal(codeDigits("abc"), "");
 });
 
 test("sans session, rien n'est demandé au serveur et la carte ouvre la connexion", async () => {

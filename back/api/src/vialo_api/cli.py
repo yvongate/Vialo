@@ -1,4 +1,4 @@
-"""Commande `vialo-api` : servir l'API, déposer une vidéo."""
+"""Commande `vialo-api` : servir l'API, déposer une vidéo, donner un code de secours."""
 
 import argparse
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import reception, schemas, states
+from . import accounts, reception, schemas, states
 from .app import create_app
 from .db import open_database
 from .models import Mission
@@ -49,6 +49,17 @@ def deposit(storage: Storage, args: argparse.Namespace) -> int:
     return REFUSED_EXIT if any(capture.refusal for capture in received) else 0
 
 
+def reset_code(storage: Storage, pseudo: str) -> int:
+    try:
+        code, pseudo = accounts.create_reset_code(open_database(storage), pseudo)
+    except states.StateError as error:
+        print(f"{error.code} : {error.message}", file=sys.stderr)
+        return 1
+    print(f"Code de secours de {pseudo} : {code}")
+    print("Il sert une fois, pendant 15 minutes, et remplace le code précédent.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="vialo-api", description="Serveur de Vialo.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -63,6 +74,8 @@ def main(argv: list[str] | None = None) -> None:
     drop.add_argument("--latitude", type=float)
     drop.add_argument("--longitude", type=float)
     drop.add_argument("--heading", type=float, help="cap en degrés")
+    forgot = commands.add_parser("reset-code", help="donner un code pour un mot de passe oublié")
+    forgot.add_argument("pseudo")
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -70,5 +83,7 @@ def main(argv: list[str] | None = None) -> None:
     storage = Storage(data_dir(load_env()))
     if args.command == "serve":
         serve(storage, args.port, args.host)
+    elif args.command == "reset-code":
+        sys.exit(reset_code(storage, args.pseudo))
     else:
         sys.exit(deposit(storage, args))

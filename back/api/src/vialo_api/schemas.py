@@ -22,6 +22,12 @@ class Credentials(BaseModel):
     password: str
 
 
+class NewPassword(BaseModel):
+    pseudo: str
+    code: str
+    password: str
+
+
 class SessionToken(BaseModel):
     token: str
     pseudo: str

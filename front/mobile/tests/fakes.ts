@@ -44,6 +44,8 @@ export function fakeServer() {
     missions,
     /** Les jetons des sessions ouvertes. */
     sessions: new Set([SESSION.token]),
+    /** Le code de secours en cours, par pseudo en minuscules. */
+    resetCodes: new Map<string, { code: string; isExpired: boolean }>(),
     /** Ce que rend `GET /api/missions`. */
     listed: [] as unknown[],
     online: true,
@@ -64,6 +66,23 @@ export function fakeServer() {
       const [, , resource, id, reservation] = path.split("/");
       const headers = (init.headers ?? {}) as Record<string, string>;
       const bearer = headers.Authorization?.replace(/^Bearer /, "") ?? "";
+      if (resource === "accounts" && id === "password-reset") {
+        const { pseudo, code, password } = JSON.parse(init.body as string);
+        const name = pseudo.trim().toLowerCase();
+        const known = accounts.get(name);
+        const reset = server.resetCodes.get(name);
+        if (password.length < 8) return refuse(422, "invalid_password");
+        if (!known || reset?.code !== code) return refuse(401, "bad_reset_code");
+        if (reset!.isExpired) return refuse(410, "reset_code_expired");
+        server.resetCodes.delete(name);
+        known.password = password;
+        for (const token of server.sessions) {
+          if (token.endsWith(known.pseudo)) server.sessions.delete(token);
+        }
+        const token = `session-neuve-de-${known.pseudo}`;
+        server.sessions.add(token);
+        return json(201, { token, pseudo: known.pseudo });
+      }
       if (resource === "accounts" || (resource === "sessions" && method === "POST")) {
         const { pseudo, password } = JSON.parse(init.body as string);
         const known = accounts.get(pseudo.toLowerCase());
