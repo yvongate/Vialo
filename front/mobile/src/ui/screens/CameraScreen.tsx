@@ -12,6 +12,7 @@ import { videoFiles } from "../../platform/files.ts";
 import { usePlace } from "../../platform/location.ts";
 import { Button } from "../components/Button.tsx";
 import { CrossingArt } from "../components/CrossingArt.tsx";
+import { Dialog } from "../components/Dialog.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { IconButton } from "../components/IconButton.tsx";
@@ -23,7 +24,7 @@ import { Trace } from "../components/Trace.tsx";
 import { TurnRing } from "../components/TurnRing.tsx";
 import { Txt } from "../components/Txt.tsx";
 import { useStored, useUi } from "../context.ts";
-import { palettes, radius, space } from "../theme.ts";
+import { palettes, radius, size, space } from "../theme.ts";
 import { BeforeFilming } from "./BeforeFilming.tsx";
 
 const dark = palettes.immersive;
@@ -40,8 +41,9 @@ export function CameraScreen({ missionId, direction, onClose }: CameraScreenProp
   const mission = useStored().held.find((held) => held.missionId === missionId);
   // Une nouvelle session après un échec ou pour l'autre sens : la caméra repart de zéro.
   const [take, setTake] = useState({ direction, attempt: 0 });
-  /** La prise pour laquelle les vérifications sont passées. */
-  const [cleared, setCleared] = useState(-1);
+  /** La prise pour laquelle les vérifications sont passées ; une vidéo à reprendre n'en demande
+   * pas : elle est déjà filmée. */
+  const [cleared, setCleared] = useState(() => (mission?.uncut?.direction === direction ? 0 : -1));
   // L'ancienne vidéo ne part pas pendant qu'on la refait, dès les écrans d'avant.
   useEffect(() => uploads.hold(missionId), [uploads, missionId]);
   if (!mission) return null;
@@ -123,6 +125,19 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
     [mission.missionId, direction, store, place],
   );
   const filming = useSyncExternalStore(session.subscribe, session.get);
+  const [isRetrying, setRetrying] = useState(false);
+  /** La confirmation ouverte : effacer la vidéo pour la refilmer, ou quitter sans elle. */
+  const [asked, setAsked] = useState<"drop" | "leave" | null>(null);
+  async function retry() {
+    setRetrying(true);
+    await session.retry();
+    setRetrying(false);
+  }
+  /** La vidéo est là et le téléphone n'a pas pu la noter : quitter la perdrait. */
+  function isUnsaved(): boolean {
+    const state = session.get();
+    return state.phase === "uncut" && !state.isNoted;
+  }
 
   useEffect(() => {
     // Sans réponse du module, tout reste en automatique.
@@ -135,13 +150,23 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
       onBack(() => {
         const { phase } = session.get();
         if (phase === "recording") session.stop();
+        if (isUnsaved()) {
+          setAsked("leave");
+          return true;
+        }
         return phase === "recording" || phase === "starting" || phase === "saving";
       }),
     [session, onBack],
   );
 
   const close = (
-    <IconButton name="close" label={t.close} color={dark.text} background={dark.bg} onPress={onClose} />
+    <IconButton
+      name="close"
+      label={t.close}
+      color={dark.text}
+      background={dark.bg}
+      onPress={() => (isUnsaved() ? setAsked("leave") : onClose())}
+    />
   );
 
   if (filming.phase === "saved") {
@@ -162,20 +187,23 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
   }
 
   const { phase } = filming;
-  if (permission === "denied" || isBroken || phase === "failed" || phase === "tooShort" || phase === "uncut") {
-    const [title, body, action, press] =
-      permission === "denied"
+  // Une nouvelle découpe se suit sur le même écran, sans rouvrir la caméra.
+  const isUncut = phase === "uncut" || (isRetrying && phase === "saving");
+  if (permission === "denied" || isBroken || phase === "failed" || phase === "tooShort" || isUncut) {
+    // La vidéo déjà filmée passe avant ce qui empêcherait d'en filmer une autre.
+    const [title, body, action, press] = isUncut
+      ? [t.uncutTitle, t.uncutBody, t.retry, () => void retry()]
+      : permission === "denied"
         ? [t.deniedTitle, t.deniedBody, t.openSettings, () => void Linking.openSettings()]
         : isBroken
           ? [t.brokenTitle, t.brokenBody, t.restart, onRestart]
           : phase === "tooShort"
             ? [t.tooShortTitle, text.tooShortBody, t.restart, onRestart]
-            : phase === "uncut"
-              ? [t.uncutTitle, t.uncutBody, t.retry, () => void session.retry()]
-              : [t.failedTitle, t.failedBody, t.restart, onRestart];
+            : [t.failedTitle, t.failedBody, t.restart, onRestart];
+    const isSaving = isUncut && phase === "saving";
     return (
       <View style={[styles.fill, styles.message, { paddingTop: insets.top + space[4], paddingBottom: insets.bottom + space[4] }]}>
-        {close}
+        {isSaving ? <View style={styles.noClose} /> : close}
         <View style={styles.fill}>
           <View style={styles.spacer} />
           <Icon name="video" color={dark.accentLine} />
@@ -186,8 +214,32 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
             {body}
           </Txt>
           <View style={styles.spacer} />
-          <Button label={action} colors={dark} onPress={press} />
+          <Button label={action} colors={dark} isLoading={isSaving} onPress={press} />
+          {isUncut && (
+            <Button
+              label={text.refilm}
+              variant="ghost"
+              colors={dark}
+              isDisabled={isSaving}
+              onPress={() => setAsked("drop")}
+            />
+          )}
         </View>
+        {asked && (
+          <Dialog
+            title={asked === "drop" ? t.dropTitle : t.leaveTitle}
+            body={asked === "drop" ? t.dropBody : t.leaveBody}
+            keepLabel={asked === "drop" ? t.keepTake : t.leaveStay}
+            confirmLabel={asked === "drop" ? t.dropConfirm : t.leaveConfirm}
+            onKeep={() => setAsked(null)}
+            onConfirm={() => {
+              setAsked(null);
+              session.drop();
+              if (asked === "drop") onRestart();
+              else onClose();
+            }}
+          />
+        )}
       </View>
     );
   }
@@ -440,6 +492,7 @@ const styles = StyleSheet.create({
   fill: { flex: 1, backgroundColor: dark.bg },
   message: { paddingHorizontal: space[6] },
   spacer: { flex: 1, minHeight: space[5] },
+  noClose: { height: size.touch },
   white: { color: dark.text },
   dim: { color: dark.textDim },
   top: {

@@ -66,12 +66,21 @@ test("un état écrit avant la présentation se relit, et rien n'y est tenu pour
   assert.deepEqual(seen, { intro: false, gestures: false, access: false, notifications: false });
 });
 
-test("760 Mo pour 180 m aller et retour ; la moitié quand il ne reste qu'un sens à écrire", () => {
-  assert.equal(neededBytes(MANGUIERS, "out"), 760_000_000);
-  assert.equal(neededBytes(filmed("out"), "back"), 380_000_000);
-  assert.equal(neededBytes(filmed("out", "back"), "out"), 380_000_000, "refilmer un sens");
-  assert.equal(neededBytes(filmed("out"), "out"), 760_000_000, "refilmer l'aller avant le retour");
-  assert.equal(neededBytes({ ...MANGUIERS, lengthM: 90 }, "out"), 380_000_000);
+/** 180 m et deux tours sur soi de 18 secondes : 216 secondes de vidéo par sens. */
+const TAKE = 456_000_000;
+
+test("la place des sens à écrire, et d'une copie le temps de la découpe", () => {
+  // Aller et retour : l'aller reste dans le téléphone pendant que le retour s'écrit puis se découpe.
+  assert.equal(neededBytes(MANGUIERS, "out"), 3 * TAKE);
+  assert.equal(neededBytes(filmed("out"), "back"), 2 * TAKE);
+  assert.equal(neededBytes(filmed("out", "back"), "out"), 2 * TAKE, "refilmer un sens");
+  assert.equal(neededBytes(filmed("out"), "out"), 3 * TAKE, "refilmer l'aller avant le retour");
+});
+
+test("une rue très courte : les tours sur soi pèsent plus que la marche", () => {
+  const short = { ...MANGUIERS, lengthM: 20 };
+  // 20 s de marche et 36 s de tours, à 2,1 Mo par seconde.
+  assert.equal(neededBytes(short, "out"), Math.round(3 * 56 * (380_000_000 / 180)));
 });
 
 test("place insuffisante : la caméra reste fermée, avec les Mo manquants", () => {
@@ -79,14 +88,17 @@ test("place insuffisante : la caméra reste fermée, avec les Mo manquants", () 
   assert.equal(ready({ resources }), "space");
   assert.deepEqual(spaceFigures(resources.freeBytes, neededBytes(MANGUIERS, "out")), {
     free: 450,
-    required: 760,
-    missing: 310,
+    required: 1368,
+    missing: 918,
   });
   assert.equal(ready({ resources, isBatteryAccepted: true }), "space", "la place ne se force pas");
-  assert.equal(ready({ resources, mission: filmed("out"), direction: "back" }), "camera");
-  assert.equal(ready({ resources: { ...PHONE, freeBytes: 760_000_000 } }), "camera");
-  assert.equal(ready({ resources: { ...PHONE, freeBytes: 759_999_999 } }), "space");
-  assert.equal(spaceFigures(759_999_999, 760_000_000).missing, 1, "jamais « il manque 0 Mo »");
+  // Assez pour la vidéo, pas pour la découper.
+  const one = { mission: filmed("out"), direction: "back" as const };
+  assert.equal(ready({ ...one, resources: { ...PHONE, freeBytes: 500_000_000 } }), "space");
+  assert.equal(ready({ ...one, resources: { ...PHONE, freeBytes: 2 * TAKE } }), "camera");
+  assert.equal(ready({ resources: { ...PHONE, freeBytes: 3 * TAKE } }), "camera");
+  assert.equal(ready({ resources: { ...PHONE, freeBytes: 3 * TAKE - 1 } }), "space");
+  assert.equal(spaceFigures(3 * TAKE - 1, 3 * TAKE).missing, 1, "jamais « il manque 0 Mo »");
 });
 
 test("batterie faible : un avertissement que l'on peut passer", () => {

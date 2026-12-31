@@ -144,10 +144,13 @@ function Root() {
   }, [isOfferDue, route]);
 
   // Ce qui attend part quand le serveur répond : au retour dans l'application, après un tournage,
-  // puis toutes les 10 secondes.
+  // puis toutes les 10 secondes. Une réservation restée sans réponse est redemandée.
   const isFilming = route.over?.name === "camera";
   useEffect(() => {
-    const sync = () => void uploads.sync().catch(() => {});
+    const sync = () => {
+      void missions.recover().catch(() => {});
+      void uploads.sync().catch(() => {});
+    };
     // L'autorisation a pu changer dans les réglages du téléphone.
     const wake = () => {
       sync();
@@ -163,7 +166,7 @@ function Root() {
       clearInterval(timer);
       listener.remove();
     };
-  }, [isFilming]);
+  }, [isFilming, missions]);
 
   const ui = useMemo<Ui>(
     () => ({

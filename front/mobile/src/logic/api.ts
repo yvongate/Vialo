@@ -51,8 +51,10 @@ export interface Api {
   /** Les rues faites qui portent ce pseudo. */
   streetsOf(pseudo: string): Promise<Street[]>;
   reservation(reservationId: string): Promise<Essay>;
-  mission(id: string): Promise<MissionInfo>;
-  reserve(id: string, sessionToken: string): Promise<{ reservationId: string; token: string }>;
+  /** `state` : libre, réservée, en calcul ou faite ; `null` si le serveur ne le dit pas. */
+  mission(id: string): Promise<MissionInfo & { state: string | null }>;
+  /** `key` : redemander avec elle rend la même réservation (`X-Reservation-Key`). */
+  reserve(id: string, sessionToken: string, key?: string): Promise<{ reservationId: string; token: string }>;
   abandon(id: string, token: string): Promise<void>;
 }
 
@@ -174,6 +176,7 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
         name?: unknown;
         length_m?: unknown;
         line?: { coordinates?: unknown };
+        state?: unknown;
       } | null;
       if (
         typeof body?.name !== "string" ||
@@ -182,10 +185,12 @@ export function createApi(server: string, fetcher: Fetch, timeoutMs = TIMEOUT_MS
       ) {
         throw unexpected();
       }
-      return { name: body.name, lengthM: body.length_m, line: body.line.coordinates as Line };
+      const state = typeof body.state === "string" ? body.state : null;
+      return { name: body.name, lengthM: body.length_m, line: body.line.coordinates as Line, state };
     },
-    async reserve(id, sessionToken) {
-      const init = { method: "POST", headers: bearer(sessionToken) };
+    async reserve(id, sessionToken, key) {
+      const headers = { ...bearer(sessionToken), ...(key ? { "X-Reservation-Key": key } : null) };
+      const init = { method: "POST", headers };
       const body = (await call(`${path(id)}/reservation`, init)) as {
         reservation_id?: unknown;
         reservation_token?: unknown;

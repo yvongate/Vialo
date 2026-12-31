@@ -1,5 +1,6 @@
 /** Avant d'ouvrir la caméra (E08-REQ-03 à 06) : les gestes et les accès à la première fois, puis la
  * place et la batterie à chaque fois. */
+import { TURN_MAX_MS } from "./filming.ts";
 import type { Direction, HeldMission, Seen } from "./types.ts";
 
 /** Ce que le module de tournage lit dans le téléphone. */
@@ -10,8 +11,11 @@ export interface Resources {
   isCharging: boolean;
 }
 
-/** Un sens : 760 Mo pour 180 m aller et retour. À mesurer sur le téléphone. */
+/** Un sens, marché à un mètre par seconde : 760 Mo pour 180 m aller et retour. À mesurer sur le
+ * téléphone. */
 export const TAKE_BYTES_PER_METRE = 380_000_000 / 180;
+/** Les deux tours sur soi d'un sens, comptés en mètres de marche. */
+const TURNS_METRES = (2 * TURN_MAX_MS) / 1000;
 /** Faible à partir de là, si le téléphone n'est pas branché. */
 export const LOW_BATTERY_PERCENT = 15;
 
@@ -21,9 +25,10 @@ export const takesLeft = ({ recordings }: HeldMission, direction: Direction): nu
     (side) => side === direction || !recordings.some((recording) => recording.direction === side),
   ).length;
 
-/** La place à avoir libre pour ces vidéos. */
+/** La place à avoir libre pour ces vidéos, plus une : la découpe en écrit la copie avant d'effacer
+ * la vidéo entière. */
 export const neededBytes = (mission: HeldMission, direction: Direction): number =>
-  Math.round(mission.lengthM * TAKE_BYTES_PER_METRE * takesLeft(mission, direction));
+  Math.round((mission.lengthM + TURNS_METRES) * TAKE_BYTES_PER_METRE * (takesLeft(mission, direction) + 1));
 
 export type Step = "gestures" | "access" | "checking" | "space" | "battery" | "camera";
 

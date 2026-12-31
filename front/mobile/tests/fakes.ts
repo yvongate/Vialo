@@ -26,7 +26,10 @@ export function fakeServer() {
     [
       [RUE_A, "Rue des Manguiers"],
       [RUE_B, "Rue des Pêcheurs"],
-    ].map(([id, name]) => [id, { name, token: null as string | null, by: null as string | null }]),
+    ].map(([id, name]) => [
+      id,
+      { name, token: null as string | null, by: null as string | null, key: null as string | null },
+    ]),
   );
   /** Ce que rend `GET /api/reservations/{id}`. */
   const essays = new Map<
@@ -123,13 +126,21 @@ export function fakeServer() {
       if (!mission) return refuse(404, "not_found");
       if (!reservation) {
         const line = { type: "LineString", coordinates: [[-3.95, 5.294], [-3.949, 5.295]] };
-        return json(200, { id, name: mission.name, length_m: 180, line, state: "free", captures: [] });
+        const state = mission.token ? "reserved" : "free";
+        return json(200, { id, name: mission.name, length_m: 180, line, state, captures: [] });
       }
       if (method === "POST") {
         if (!server.sessions.has(bearer)) return refuse(401, "session_required");
+        const by = [...accounts.values()].find((a) => bearer.endsWith(a.pseudo))?.pseudo ?? null;
+        const key = headers["X-Reservation-Key"] ?? null;
+        // La même demande rejouée : la même réservation.
+        if (mission.token && key && mission.key === key && mission.by === by) {
+          return json(201, { reservation_id: `essai-${id}`, reservation_token: mission.token });
+        }
         if (mission.token) return refuse(409, "mission_not_free");
         mission.token = `jeton-${id.slice(0, 4)}`;
-        mission.by = [...accounts.values()].find((a) => bearer.endsWith(a.pseudo))?.pseudo ?? null;
+        mission.by = by;
+        mission.key = key;
         essays.set(`essai-${id}`, { state: "reserved", rejection: null, captures: [] });
         return json(201, { reservation_id: `essai-${id}`, reservation_token: mission.token });
       }

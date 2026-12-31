@@ -12,15 +12,16 @@ export const megabytes = (bytes: number) => Math.max(1, Math.round(bytes / 1_000
 /** Un sens à un mètre par seconde. */
 export const walkMinutes = (lengthM: number) => Math.max(1, Math.round(lengthM / 60));
 
-/** Le sens qui reste à filmer : l'aller, puis le retour. `null` : la rue est filmée des deux côtés,
- * et ses vidéos peuvent partir. */
-export const nextTake = ({ recordings }: HeldMission): Direction | null =>
+/** Le sens qui reste à finir : celui d'une prise à découper, sinon l'aller puis le retour. `null` :
+ * la rue est filmée des deux côtés, et ses vidéos peuvent partir. */
+export const nextTake = ({ recordings, uncut }: HeldMission): Direction | null =>
+  uncut?.direction ??
   (["out", "back"] as const).find((direction) => !recordings.some((r) => r.direction === direction)) ??
   null;
 
-/** La durée filmée, tous morceaux réunis. */
+/** La durée filmée, tous morceaux réunis, prise à découper comprise. */
 export const videoDuration = (mission: HeldMission) =>
-  mission.recordings.reduce((total, recording) => total + recording.durationMs, 0);
+  mission.recordings.reduce((total, recording) => total + recording.durationMs, mission.uncut?.walk.durationMs ?? 0);
 
 /** Ce que pèsent les vidéos d'une mission. */
 export const videoBytes = (mission: HeldMission) =>

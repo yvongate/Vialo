@@ -22,7 +22,9 @@ export function useAbandon() {
   }
 
   const video = asked ? videoDuration(asked) : 0;
-  const isBoth = asked?.recordings.some((recording) => recording.direction === "back") ?? false;
+  const isBoth =
+    asked?.uncut?.direction === "back" ||
+    (asked?.recordings.some((recording) => recording.direction === "back") ?? false);
   return {
     ask: setAsked,
     /** La mission en cours d'abandon. */

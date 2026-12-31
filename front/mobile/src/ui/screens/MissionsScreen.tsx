@@ -62,18 +62,20 @@ export function MissionsScreen({ onFilm, onOpenMap, onTrack }: MissionsScreenPro
                 {mission.name}
               </Txt>
               <Txt variant="detail" tone="textDim">
-                {direction === "out"
-                  ? t.toWalk(Math.round(mission.lengthM), walkMinutes(2 * mission.lengthM))
-                  : t.toReturn}
+                {mission.uncut
+                  ? t.uncutMission
+                  : direction === "out"
+                    ? t.toWalk(Math.round(mission.lengthM), walkMinutes(2 * mission.lengthM))
+                    : t.toReturn}
               </Txt>
               <Button
-                label={t.take[direction].film}
-                variant="film"
-                icon="video"
+                label={mission.uncut ? t.resumeTake : t.take[direction].film}
+                variant={mission.uncut ? "primary" : "film"}
+                icon={mission.uncut ? undefined : "video"}
                 isDisabled={isBusy}
                 onPress={() => onFilm(mission.missionId, direction)}
               />
-              {direction === "back" && (
+              {direction === "back" && !mission.uncut && (
                 <Button
                   label={t.take.out.refilm}
                   variant="ghost"

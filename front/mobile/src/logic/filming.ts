@@ -1,11 +1,11 @@
 /** Le tournage d'un sens (E02-REQ-04 à 07, E05-REQ-01, 02, 07, 11 et 12) : les réglages choisis,
  * puis les états jusqu'aux morceaux gardés. Aucun appel au serveur (INV-7). La caméra et la découpe sont des
  * modules Kotlin, remplacés dans les tests. */
-import { isTooShort, mayNeedCuts, planCuts, type Walk } from "./cutting.ts";
+import { isTooShort, mayNeedCuts, planCuts, SEGMENT_MS } from "./cutting.ts";
 import { createWalk, type Fix, isPrecise } from "./distance.ts";
 import type { MissionFiles } from "./missions.ts";
 import type { Store } from "./store.ts";
-import type { Direction, Recording } from "./types.ts";
+import type { Direction, Recording, Uncut } from "./types.ts";
 
 /** Un sens dure 30 minutes au plus. */
 export const MAX_TAKE_MS = 30 * 60_000;
@@ -133,8 +133,9 @@ export type Filming =
   | { phase: "saved"; durationMs: number; sizeBytes: number; reason: StopReason }
   /** Moins de 20 secondes de marche : rien n'est gardé. */
   | { phase: "tooShort" }
-  /** La découpe a échoué : la vidéo entière est encore là. */
-  | { phase: "uncut" }
+  /** La vidéo n'a pas pu être découpée ou gardée : elle est encore là, entière. `isNoted` : elle se
+   * reprendra même après avoir quitté l'écran. */
+  | { phase: "uncut"; isNoted: boolean }
   | { phase: "failed" };
 
 export interface VideoFiles {
@@ -180,10 +181,11 @@ export interface FilmingSession {
   failed(): void;
   /** Recommence la découpe qui a échoué. */
   retry(): Promise<void>;
+  /** Efface la vidéo qui attend sa découpe, pour la refilmer. */
+  drop(): void;
 }
 
 interface Take {
-  stem: string;
   video: string;
   gyro: string | null;
   /** Le point A. */
@@ -211,16 +213,18 @@ export function createFilming({
   place = () => null,
   now = Date.now,
 }: FilmingDeps): FilmingSession {
-  let state: Filming = { phase: "ready" };
+  /** La vidéo écrite, tant qu'elle reste à ranger ; celle d'un passage précédent se reprend. */
+  const waiting = store.find(missionId)?.uncut;
+  let written: Uncut | null = waiting?.direction === direction ? waiting : null;
+  let state: Filming = written ? { phase: "uncut", isNoted: true } : { phase: "ready" };
   const listeners = new Set<() => void>();
   let limit: ReturnType<typeof setTimeout> | undefined;
   let turnLimit: ReturnType<typeof setTimeout> | undefined;
   let warning: ReturnType<typeof setTimeout> | undefined;
   /** La minuterie de l'application a arrêté la caméra, qui dira seulement « arrêtée ». */
   let isLimitReached = false;
+  /** La prise en cours d'enregistrement. */
   let take: Take | null = null;
-  /** La vidéo écrite, tant qu'elle reste à découper. */
-  let written: { walk: Walk; reason: StopReason; sizeBytes: number; gyroscope: boolean } | null = null;
   let yaw = 0;
   let turnYaw = 0;
   /** La dernière position précise, et le compte de la marche en cours. */
@@ -256,12 +260,30 @@ export function createFilming({
     files.delete(missionId, take.video);
     if (take.gyro) files.delete(missionId, take.gyro);
     take = null;
-    written = null;
+  }
+
+  /** Efface un fichier devenu inutile : s'il résiste, le reste continue. */
+  function remove(name: string): void {
+    try {
+      files.delete(missionId, name);
+    } catch (error) {
+      console.warn(error);
+    }
+  }
+
+  /** Note la prise à découper dans le téléphone ; `false` : il ne peut pas l'écrire. */
+  function note(): boolean {
+    try {
+      store.update(missionId, (mission) => ({ ...mission, uncut: written! }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function failed(): void {
     // Une fois la vidéo écrite, une panne de la caméra ne la concerne plus.
-    if (!take || written) return;
+    if (!take) return;
     clearTimers();
     discard();
     set({ phase: "failed" });
@@ -292,9 +314,7 @@ export function createFilming({
 
   /** Garde les morceaux, puis efface les anciennes vidéos : jamais avant. */
   function keep(pieces: Piece[]): void {
-    const { video, gyro, start } = take!;
-    const { reason, gyroscope } = written!;
-    const recordedAt = new Date(now()).toISOString();
+    const { video, gyro, gyroscope, start, reason, recordedAt } = written!;
     const recordings = pieces.map(
       (piece, position): Recording => ({
         direction,
@@ -302,18 +322,17 @@ export function createFilming({
         ...piece,
         gyroFile: position === 0 && gyroscope ? gyro : null,
         recordedAt,
-        // Le départ ; à défaut, là où la personne est arrivée. Les morceaux suivants n'en ont pas.
-        ...(position === 0 ? (start ?? place()) : null),
+        // Les morceaux suivants n'ont pas de position.
+        ...(position === 0 ? start : null),
       }),
     );
     const replaced = store.setTake(missionId, direction, recordings);
-    if (gyro && !gyroscope) files.delete(missionId, gyro);
+    if (gyro && !gyroscope) remove(gyro);
     for (const old of replaced) {
-      files.delete(missionId, old.file);
-      if (old.gyroFile) files.delete(missionId, old.gyroFile);
+      remove(old.file);
+      if (old.gyroFile) remove(old.gyroFile);
     }
-    if (!pieces.some((piece) => piece.file === video)) files.delete(missionId, video);
-    take = null;
+    if (!pieces.some((piece) => piece.file === video)) remove(video);
     written = null;
     set({
       phase: "saved",
@@ -323,25 +342,32 @@ export function createFilming({
     });
   }
 
+  const pieceName = (video: string, index: number) => video.replace(/\.mp4$/, `-${index}.mp4`);
+
   async function cut(): Promise<void> {
-    const { stem, video } = take!;
-    const { walk, sizeBytes } = written!;
-    const whole = { file: video, durationMs: walk.durationMs, sizeBytes };
-    if (!mayNeedCuts(walk)) return keep([whole]);
-    set({ phase: "saving" });
+    const { video, walk, sizeBytes } = written!;
     let names: string[] = [];
     try {
-      const uri = files.videoUri(missionId, video);
-      const cuts = planCuts(walk, await splitter.keyframes(uri));
-      if (cuts.length === 0) return keep([whole]);
-      const bounds = [0, ...cuts, walk.durationMs];
-      names = bounds.slice(1).map((_, i) => `${stem}-${i}.mp4`);
-      const sizes = await splitter.split(uri, cuts, names.map((name) => files.videoUri(missionId, name)));
-      if (sizes.length !== names.length || !sizes.every((size) => size > 0)) throw new Error("découpe");
-      keep(names.map((file, i) => ({ file, durationMs: bounds[i + 1] - bounds[i], sizeBytes: sizes[i] })));
+      let pieces: Piece[] = [{ file: video, durationMs: walk.durationMs, sizeBytes }];
+      if (mayNeedCuts(walk)) {
+        set({ phase: "saving" });
+        // Notée avant : la découpe est longue, l'application peut être fermée pendant.
+        note();
+        const uri = files.videoUri(missionId, video);
+        const cuts = planCuts(walk, await splitter.keyframes(uri));
+        if (cuts.length > 0) {
+          const bounds = [0, ...cuts, walk.durationMs];
+          names = bounds.slice(1).map((_, i) => pieceName(video, i));
+          const uris = names.map((name) => files.videoUri(missionId, name));
+          const sizes = await splitter.split(uri, cuts, uris);
+          if (sizes.length !== names.length || !sizes.every((size) => size > 0)) throw new Error("découpe");
+          pieces = names.map((file, i) => ({ file, durationMs: bounds[i + 1] - bounds[i], sizeBytes: sizes[i] }));
+        }
+      }
+      keep(pieces);
     } catch {
-      for (const name of names) files.delete(missionId, name);
-      set({ phase: "uncut" });
+      for (const name of names) remove(name);
+      set({ phase: "uncut", isNoted: note() });
     }
   }
 
@@ -398,11 +424,10 @@ export function createFilming({
       const mission = store.find(missionId);
       if (!mission) return;
       // Rien de gardé : ce qui traîne dans le dossier vient d'un tournage abandonné en route.
-      if (mission.recordings.length === 0) files.deleteMission(missionId);
+      if (mission.recordings.length === 0 && !mission.uncut) files.deleteMission(missionId);
       const settings = chooseSettings(capabilities, metering);
       const stem = `${direction === "out" ? "aller" : "retour"}-${now()}`;
       take = {
-        stem,
         video: `${stem}.mp4`,
         gyro: settings.gyroscope ? `${stem}.gyro.csv` : null,
         start: place(),
@@ -441,7 +466,7 @@ export function createFilming({
     },
 
     async finished({ durationMs, sizeBytes, reason, gyroscope }) {
-      if (!take || written) return;
+      if (!take) return;
       clearTimers();
       if (durationMs <= 0 || sizeBytes <= 0 || !store.find(missionId)) return failed();
       // Arrêtée pendant le tour au départ : il n'y a pas eu de marche.
@@ -455,12 +480,41 @@ export function createFilming({
         set({ phase: "tooShort" });
         return;
       }
-      written = { walk, reason: isLimitReached ? "limit" : reason, sizeBytes, gyroscope };
+      written = {
+        direction,
+        video: take.video,
+        gyro: take.gyro,
+        gyroscope,
+        walk,
+        sizeBytes,
+        reason: isLimitReached ? "limit" : reason,
+        // Le départ ; à défaut, là où la personne est arrivée.
+        start: take.start ?? place(),
+        recordedAt: new Date(now()).toISOString(),
+      };
+      take = null;
       await cut();
     },
 
     async retry() {
       if (state.phase === "uncut" && written) await cut();
+    },
+
+    drop() {
+      if (state.phase !== "uncut" || !written) return;
+      const { video, gyro, walk } = written;
+      // Les fichiers d'abord : sur un téléphone plein, c'est ce qui permet d'écrire ensuite.
+      remove(video);
+      if (gyro) remove(gyro);
+      // Et les morceaux qu'une découpe interrompue a pu laisser.
+      for (let index = 0; index <= walk.durationMs / SEGMENT_MS; index++) remove(pieceName(video, index));
+      written = null;
+      try {
+        store.update(missionId, ({ uncut: _, ...mission }) => mission);
+      } catch (error) {
+        console.warn(error);
+      }
+      set({ phase: "ready" });
     },
   };
 }

@@ -1,4 +1,6 @@
 /** Ce que le téléphone garde. Noms et états de docs/contract.yaml. */
+import type { Walk } from "./cutting.ts";
+import type { Place, StopReason } from "./filming.ts";
 import type { Preferences } from "./preferences.ts";
 
 export type Direction = "out" | "back";
@@ -35,6 +37,23 @@ export interface Upload {
   isReceived?: boolean;
 }
 
+/** Une vidéo écrite, pas encore rangée en morceaux : notée pour se reprendre, même après avoir
+ * quitté l'écran ou fermé l'application. */
+export interface Uncut {
+  direction: Direction;
+  /** Noms des fichiers dans le dossier de la mission. */
+  video: string;
+  gyro: string | null;
+  /** Le fichier du gyroscope a été écrit. */
+  gyroscope: boolean;
+  walk: Walk;
+  sizeBytes: number;
+  reason: StopReason;
+  /** Le point A, quand le téléphone le donne. */
+  start: Place | null;
+  recordedAt: string;
+}
+
 /** Une mission réservée par ce téléphone, gardée avec ce qu'il faut pour filmer sans serveur. */
 export interface HeldMission {
   missionId: string;
@@ -47,6 +66,8 @@ export interface HeldMission {
   lengthM: number;
   line: Line;
   recordings: Recording[];
+  /** La prise qui attend sa découpe ; son sens reste à finir. */
+  uncut?: Uncut;
   /** Le serveur ne reconnaît plus la réservation : les vidéos restent dans le téléphone. */
   isLost?: boolean;
 }
@@ -96,12 +117,22 @@ export interface NoticeMemory {
   told: string[];
 }
 
+/** Une réservation demandée dont la réponse n'est pas arrivée : sa clé permet de la redemander. */
+export interface Asked {
+  /** Le serveur et le pseudo de la demande : elle ne se rejoue qu'avec eux. */
+  server: string;
+  pseudo: string;
+  missionId: string;
+  key: string;
+}
+
 export interface State {
   version: 1;
   /** `http://hôte:port`, ou `null` tant que la personne ne l'a pas saisie. */
   server: string | null;
   held: HeldMission[];
   sent: SentMission[];
+  asked: Asked[];
   session: Session | null;
   seen: Seen;
   prefs: Preferences;

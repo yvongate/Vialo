@@ -1,6 +1,7 @@
 /** Ce que l'application garde d'un lancement à l'autre : un seul fichier JSON. */
 import { type Preferences, readPreferences } from "./preferences.ts";
 import type {
+  Asked,
   Direction,
   HeldMission,
   NoticeChoices,
@@ -32,6 +33,9 @@ export interface Store {
   markTold(ids: string[]): void;
   /** `null` : déconnecté. */
   setSession(session: Session | null): void;
+  /** Note une réservation avant de la demander. */
+  ask(asked: Asked): void;
+  unask(asked: Asked): void;
   /** Garde une réservation ; l'ancien essai de la rue disparaît de la liste. */
   keep(mission: HeldMission): void;
   forget(missionId: string): void;
@@ -42,8 +46,8 @@ export interface Store {
   /** Sans effet si rien ne change. */
   update(missionId: string, change: (mission: HeldMission) => HeldMission): void;
   updateSent(reservationId: string, change: Partial<SentMission>): void;
-  /** Remplace d'un coup les morceaux d'un sens par ceux d'un nouveau tournage ; rend les anciens,
-   * dont les fichiers sont à effacer. */
+  /** Remplace d'un coup les morceaux d'un sens par ceux d'un nouveau tournage, qui n'est plus à
+   * découper ; rend les anciens, dont les fichiers sont à effacer. */
   setTake(missionId: string, direction: Direction, recordings: Recording[]): Recording[];
 }
 
@@ -70,6 +74,7 @@ const EMPTY: State = {
   server: null,
   held: [],
   sent: [],
+  asked: [],
   session: null,
   seen: seenIn(undefined),
   prefs: readPreferences(undefined),
@@ -97,10 +102,11 @@ function parse(content: string): State | null {
     const server = typeof value.server === "string" ? value.server : null;
     // `sent` manque dans un fichier écrit avant l'envoi, `session` avant les comptes.
     const sent = Array.isArray(value.sent) ? value.sent : [];
+    const asked = Array.isArray(value.asked) ? value.asked : [];
     const session = isSession(value.session) ? value.session : null;
     const [seen, prefs] = [seenIn(value.seen), readPreferences(value.prefs)];
     const notices = noticesIn(value.notices);
-    return { version: 1, server, held: value.held, sent, session, seen, prefs, notices };
+    return { version: 1, server, held: value.held, sent, asked, session, seen, prefs, notices };
   } catch {
     return null;
   }
@@ -118,6 +124,8 @@ export function createStore(storage: StateStorage): Store {
   }
 
   const find = (missionId: string) => state.held.find((mission) => mission.missionId === missionId);
+  const isSame = (a: Asked, b: Asked) =>
+    a.server === b.server && a.pseudo === b.pseudo && a.missionId === b.missionId;
 
   return {
     get: () => state,
@@ -131,6 +139,8 @@ export function createStore(storage: StateStorage): Store {
     setServer: (server) => set({ ...state, server }),
     markSeen: (what) => set({ ...state, seen: { ...state.seen, [what]: true } }),
     setSession: (session) => set({ ...state, session }),
+    ask: (asked) => set({ ...state, asked: [...state.asked.filter((old) => !isSame(old, asked)), asked] }),
+    unask: (asked) => set({ ...state, asked: state.asked.filter((old) => !isSame(old, asked)) }),
     setPreferences: (change) => set({ ...state, prefs: { ...state.prefs, ...change } }),
     setNoticeChoices(change) {
       const choices = { ...state.notices.choices, ...change };
@@ -144,12 +154,17 @@ export function createStore(storage: StateStorage): Store {
     erase(pseudo) {
       const held = state.held.filter((mission) => !belongsTo(mission, pseudo));
       const sent = state.sent.filter((mission) => !belongsTo(mission, pseudo));
-      set({ ...state, held, sent, session: null });
+      const asked = state.asked.filter((other) => other.pseudo !== pseudo || other.server !== state.server);
+      set({ ...state, held, sent, asked, session: null });
     },
     keep(mission) {
       const others = state.held.filter((held) => held.missionId !== mission.missionId);
       const sent = state.sent.filter((old) => old.missionId !== mission.missionId);
-      set({ ...state, held: [...others, mission], sent });
+      // La rue est à ce téléphone : les demandes restées sans réponse n'ont plus d'objet.
+      const asked = state.asked.filter(
+        (other) => other.missionId !== mission.missionId || other.server !== state.server,
+      );
+      set({ ...state, held: [...others, mission], sent, asked });
     },
     send(mission) {
       set({
@@ -181,10 +196,9 @@ export function createStore(storage: StateStorage): Store {
       if (!mission) return [];
       const replaced = mission.recordings.filter((other) => other.direction === direction);
       const recordings = [...mission.recordings.filter((other) => other.direction !== direction), ...take];
-      set({
-        ...state,
-        held: state.held.map((held) => (held === mission ? { ...mission, recordings } : held)),
-      });
+      const { uncut, ...rest } = mission;
+      const next = { ...rest, ...(uncut && uncut.direction !== direction ? { uncut } : null), recordings };
+      set({ ...state, held: state.held.map((held) => (held === mission ? next : held)) });
       return replaced;
     },
   };

@@ -14,7 +14,7 @@ import {
   WARNING_MS,
   TURN_MAX_MS,
 } from "../src/logic/filming.ts";
-import { nextTake, toFilm } from "../src/logic/format.ts";
+import { nextTake, toFilm, videoDuration } from "../src/logic/format.ts";
 import { createMissions } from "../src/logic/missions.ts";
 import { createStore } from "../src/logic/store.ts";
 import { fakeCamera, fakeFiles, fakeServer, fakeSplitter, fakeStorage, RUE_A, SERVER, signIn } from "./fakes.ts";
@@ -451,4 +451,100 @@ test("la pose reste dans les bornes de la caméra", () => {
   assert.deepEqual([bright.exposureNs, bright.iso], [500_000, 50]);
   // Aucune mesure reçue : automatique.
   assert.equal(chooseSettings(FULL, null).exposureNs, null);
+});
+
+test("un téléphone plein au moment de garder la vidéo : l'écran ne reste pas bloqué", async (t) => {
+  const { storage, files, session, walk, kept } = await reserved(t);
+  await session.record(NONE, null);
+  storage.broken = true;
+  await walk(30_000);
+
+  assert.deepEqual(session.get(), { phase: "uncut", isNoted: false });
+  assert.deepEqual(kept(), []);
+  assert.equal(files.present.size, 1, "la vidéo est encore là");
+
+  storage.broken = false;
+  await session.retry();
+  assert.equal(session.get().phase, "saved");
+  assert.equal(kept().length, 1);
+  assert.equal(createStore(storage).find(RUE_A)!.uncut, undefined);
+});
+
+test("une découpe ratée se reprend après avoir quitté l'écran et fermé l'application", async (t) => {
+  const { storage, files, splitter, camera, deps, walk } = await reserved(t);
+  const session = createFilming({ ...deps, place: () => ({ latitude: 5.294, longitude: -3.95 }) });
+  camera.onFinished = session.finished;
+  splitter.broken = true;
+  await session.record(FULL, null);
+  await walk(99_000, session);
+  assert.deepEqual(session.get(), { phase: "uncut", isNoted: true });
+  const video = [...files.present];
+
+  // Au lancement suivant, une mémoire et une session neuves.
+  const store = createStore(storage);
+  const mission = () => store.find(RUE_A)!;
+  assert.equal(nextTake(mission()), "out", "l'aller reste à finir");
+  assert.equal(toFilm(store.get().held), 1);
+  const resumed = createFilming({ ...deps, store });
+  assert.deepEqual(resumed.get(), { phase: "uncut", isNoted: true });
+  await resumed.record(FULL, null);
+  assert.deepEqual([...files.present], video, "rien ne s'efface tant qu'elle attend");
+
+  splitter.broken = false;
+  await resumed.retry();
+  assert.equal(resumed.get().phase, "saved");
+  assert.deepEqual(mission().recordings.map((r) => r.durationMs), [40_000, 59_000]);
+  assert.equal(mission().recordings[0].latitude, 5.294);
+  assert.notEqual(mission().recordings[0].gyroFile, null);
+  assert.equal(mission().uncut, undefined);
+  assert.equal(nextTake(mission()), "back");
+  assert.equal(files.present.size, 3, "les deux morceaux et le gyroscope");
+});
+
+test("l'application tuée pendant la découpe : la prise est déjà notée", async (t) => {
+  const { storage, splitter, session, walk } = await reserved(t);
+  let isSplitting = () => {};
+  const splitting = new Promise<void>((done) => (isSplitting = done));
+  splitter.split = () => {
+    isSplitting();
+    return new Promise(() => {});
+  };
+  await session.record(NONE, null);
+  void walk(99_000);
+  await splitting;
+  assert.equal(createStore(storage).find(RUE_A)!.uncut?.walk.durationMs, 99_000);
+});
+
+test("la vidéo qui ne se découpe pas peut s'effacer, puis se refilmer", async (t) => {
+  const { storage, files, splitter, session, walk, kept } = await reserved(t);
+  splitter.broken = true;
+  await session.record(FULL, null);
+  await walk(99_000);
+
+  session.drop();
+  assert.equal(session.get().phase, "ready");
+  assert.equal(files.present.size, 0);
+  assert.equal(createStore(storage).find(RUE_A)!.uncut, undefined);
+  assert.deepEqual(kept(), []);
+});
+
+test("un retour refilmé qui attend sa découpe retient l'ancien, qui ne part pas", async (t) => {
+  const { store, splitter, deps, camera, session, walk } = await reserved(t);
+  await session.record(NONE, null);
+  await walk(30_000);
+  const back = createFilming({ ...deps, direction: "back" });
+  camera.onFinished = back.finished;
+  await back.record(NONE, null);
+  await walk(30_000, back);
+  assert.equal(nextTake(store.find(RUE_A)!), null);
+
+  const again = createFilming({ ...deps, direction: "back" });
+  camera.onFinished = again.finished;
+  splitter.broken = true;
+  await again.record(NONE, null);
+  await walk(99_000, again);
+
+  assert.equal(nextTake(store.find(RUE_A)!), "back", "ni envoi ni « filmée des deux côtés »");
+  assert.equal(videoDuration(store.find(RUE_A)!), 30_000 + 30_000 + 99_000, "tout s'efface à l'abandon");
+  assert.equal(createFilming(deps).get().phase, "ready", "l'aller n'est pas concerné");
 });
