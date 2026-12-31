@@ -2,11 +2,11 @@
 title: "Vialo : conception du serveur"
 template: arch-epic
 label: "Epic Technical Design"
-version: 1.4.0
+version: 1.5.0
 category: delivery
 status: final
 created: "2026-12-30"
-updated: "2026-12-30"
+updated: "2026-12-31"
 companions:
   - contract.yaml
 sources:
@@ -108,6 +108,10 @@ L'API complète est dans [contract.yaml](contract.yaml).
 
 Une mission `reserved` absente de `held` est réservée par quelqu'un d'autre. Le jeton de réservation reste dans l'application : la page ne le reçoit jamais.
 
+Sans session ouverte (E06), l'application répond `session_required` à `reserve`, ouvre la création de compte, puis réserve la rue choisie. La page ne reçoit ni le mot de passe ni le jeton de session.
+
+**Réponse de réservation perdue** (choix du 2026-12-31, réversible). L'application tire une clé au hasard, la garde avant la demande et l'envoie avec elle (`X-Reservation-Key`). La même clé, avec le même compte, sur la même mission encore réservée par elle, rend la même réservation au lieu de `mission_not_free`. Le jeton est alors calculé depuis la clé et l'identifiant de l'essai : la base ne garde que son empreinte, comme sans clé. Sans clé, rien ne change, et personne d'autre ne reprend la rue. Une application réinstallée a perdu sa clé : ce cas reste ouvert.
+
 **Modes du lanceur.** Chaque mode offre les mêmes opérations :
 
 | Opération | Effet |
@@ -191,7 +195,7 @@ Les rues, de A à B, sont le contenu de départ de la base.
 
 Retour arrière : remettre la copie de `db.sqlite`.
 
-**Missions.** Le dépôt contient `back/api/missions.geojson`, tiré une fois d'OpenStreetMap avec mention de la source. L'API charge ce fichier quand la table `mission` est vide.
+**Missions.** Le dépôt contient `back/api/missions.geojson`, tiré une fois d'OpenStreetMap avec mention de la source. L'API charge ce fichier quand aucune mission n'a de tracé : les missions d'essai de la commande de dépôt, sans tracé, ne comptent pas et ne sont pas listées.
 
 ## Component and state flows
 
@@ -224,6 +228,7 @@ sequenceDiagram
 | `report.json` : `rejected` | `rejected` | `free`, raison gardée | effacés |
 | `report.json` : `failed` ou `partial`, ou absent | `failed` | reste `computing` | gardés |
 | Durée maximale dépassée | `failed` | reste `computing` | gardés |
+| Durée maximale dépassée et suivi impossible (clé révoquée, disque plein) | `failed` | reste `computing` | gardés |
 
 Relance d'une tâche en panne : `vialo-launcher retry <capture_id>` crée une nouvelle tâche. Les étapes déjà faites sont réutilisées.
 
@@ -232,6 +237,7 @@ Reprises :
 - **Le lanceur redémarre** (PC éteint) : il reprend le suivi des tâches `running` grâce à `job_id`.
 - **RunPod ne connaît plus la tâche** : le lanceur lit `report.json` sur le volume. S'il manque, la tâche passe à `failed`.
 - **Envoi expiré sur le serveur** : l'application recrée l'envoi.
+- **Le suivi échoue** (réseau, clé, disque) : le lanceur réessaie. Passé la durée maximale, après cinq incidents de suite, il tente d'arrêter le calcul et la tâche passe à `failed` : la file ne reste pas bloquée.
 
 **Coûts bornés.** Une tâche à la fois, 3 heures au plus, soit environ 2 $ sur un GPU de 24 Go de la classe A5000. Un volume de 20 Go, dont environ 8 Go de poids, coûte environ 1,80 $ par mois.
 
@@ -269,7 +275,9 @@ Le serveur reste sur le PC, et seul le calcul GPU en sort.
   - Une enveloppe rangée dans `back/launcher` lance `vialo-worker`. Le worker ne change pas (AD-1).
   - Les modes `local` et `runpod` activent le modèle de distances (`--depth-checkpoint`). Ses poids sont réservés à la recherche non commerciale.
   - Le lanceur fixe `executionTimeout` à 3 heures. Le point d'accès RunPod a un seul worker au plus.
-  - Le lanceur efface les fichiers de calcul d'une tâche réussie ou refusée, après avoir repris les résultats.
+  - Le lanceur efface les fichiers de calcul d'une tâche réussie ou refusée, après avoir repris les résultats. Un refus efface aussi ceux des morceaux en panne du même essai.
+  - Après une panne, la vidéo et les étapes restent sur le volume pour la relance.
+  - Un seul lanceur traite un dossier de données : un verrou (`launcher.lock`) arrête le second.
   - L'image Docker reste privée : les licences demandent une page avant toute diffusion.
 - **Why:** aucune machine à supprimer, aucun compte de stockage en plus.
 
@@ -297,6 +305,7 @@ Le serveur reste sur le PC, et seul le calcul GPU en sort.
   - La personne saisit une fois l'adresse du serveur dans l'application.
   - L'API sert aussi les pages de la carte et de la visite, que l'application affiche.
   - Aucun port de l'API n'est ouvert vers Internet.
+  - L'API refuse aussi un en-tête `Host` qui n'est ni une adresse IP locale, ni `localhost`, ni un nom local : un site d'Internet ne peut pas faire pointer son nom vers le serveur (« DNS rebinding »).
 
 ### AD-13 — L'envoi suit le protocole tus
 
@@ -305,7 +314,8 @@ Le serveur reste sur le PC, et seul le calcul GPU en sort.
 - **Rule:**
   - L'application envoie chaque morceau par le protocole tus, même en arrière-plan.
   - L'API reçoit avec `tuspyserver` et écrit sur son disque.
-  - À la fin d'un envoi, l'API déplace la vidéo hors du dossier des envois. `tuspyserver` efface les vieux envois.
+  - À la fin d'un envoi, l'API déplace la vidéo hors du dossier des envois. `tuspyserver` n'efface rien de lui-même : au démarrage, l'API efface les envois inachevés, expirés ou en double de plus de 5 jours.
+  - La fiche d'un envoi (`.info`) porte le jeton de réservation en clair, jusqu'à la réception ou cette purge. La base, elle, n'en garde que l'empreinte.
   - L'application garde le morceau jusqu'à sa réception complète, puis l'efface du téléphone.
 
 ### AD-14 — Le tournage ne demande pas le serveur

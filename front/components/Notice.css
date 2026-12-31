@@ -1,0 +1,12 @@
+.notice {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font-size: var(--text-sm);
+}
+.notice p { margin: 0; }
+.notice__title { font-weight: var(--weight-semibold); }
+.notice--danger { background: var(--danger-soft); }
+.notice--danger .notice__title, .notice--danger .icon { color: var(--danger); }

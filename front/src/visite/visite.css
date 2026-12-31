@@ -1,0 +1,153 @@
+/* La page de visite : sombre dans les deux thèmes, la rue porte la couleur. */
+body[data-surface="immersive"] { background: var(--bg); color: var(--text); color-scheme: dark; }
+#view { display: block; margin: 0 auto; touch-action: none; cursor: grab; }
+#view:active { cursor: grabbing; }
+
+.visit-top {
+  position: fixed;
+  z-index: 2;
+  top: max(var(--space-4), env(safe-area-inset-top));
+  right: var(--space-4);
+  left: var(--space-4);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  pointer-events: none;
+}
+.visit-top > * { pointer-events: auto; }
+.visit-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-right: auto;
+}
+.visit-private,
+.visit-piece {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-plate);
+  background: var(--bg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+/* Sur un téléphone, le pseudo passe entier à la ligne. */
+.visit-private { flex-wrap: wrap; row-gap: var(--space-1); }
+.visit-private__secret { display: flex; flex: none; align-items: center; gap: var(--space-2); }
+.visit-private__author {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-dim);
+  font-weight: var(--weight-regular);
+}
+.visit-private__author:empty { display: none; }
+/* `display` l'emporterait sur l'attribut `hidden`. */
+.visit-private[hidden],
+.visit-private__secret[hidden],
+.visit-piece[hidden] { display: none; }
+
+.visit-panel {
+  position: fixed;
+  z-index: 2;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(var(--panel-width), 100%);
+  padding: var(--space-4) var(--space-6) max(var(--space-5), env(safe-area-inset-bottom));
+  border-radius: var(--radius-camera) var(--radius-camera) 0 0;
+  background: var(--bg);
+  transform: translateX(-50%);
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Le trait sert de curseur : un curseur natif, invisible, posé dessus. */
+.visit-track { position: relative; display: flex; align-items: center; min-height: var(--touch-min); }
+.visit-track input {
+  position: absolute;
+  inset: 0 3%;
+  width: 94%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.visit-track:has(input:focus-visible) {
+  border-radius: var(--radius-control);
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Au carrefour, les flèches flottent sur la rue, au-dessus des commandes. */
+.visit-crossing {
+  position: absolute;
+  right: var(--space-2);
+  bottom: calc(100% + var(--space-12));
+  left: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-evenly;
+  gap: var(--space-2);
+  pointer-events: none;
+}
+/* Trois rues tiennent sur une ligne à 360 px ; au-delà, la quatrième passe dessous. */
+.visit-crossing > * {
+  flex: 1 1 0;
+  min-width: calc(var(--touch-min) * 2);
+  max-width: calc(var(--touch-min) * 2.75);
+  pointer-events: auto;
+}
+/* Au départ, la flèche du prochain pas reste visible en dessous. */
+.visit-crossing--behind { bottom: calc(100% + var(--space-16) * 2.5); }
+.visit-look { display: flex; flex-direction: column; gap: var(--space-4); }
+.visit-look h2, .visit-look p { margin: 0; }
+.visit-look h2 {
+  margin-bottom: var(--space-2);
+  font: var(--weight-display) var(--text-lg) / var(--leading-tight) var(--font-display);
+}
+.visit-look p { color: var(--text-dim); font-size: var(--text-sm); }
+/* La part du tour déjà regardée : un trait qui se remplit, comme ailleurs. */
+.visit-look__seen { height: var(--space-3); border-radius: var(--radius-plate); background: var(--border); }
+.visit-look__seen span { display: block; height: 100%; border-radius: inherit; background: var(--success); }
+.visit-steps { display: flex; gap: var(--space-3); }
+.visit-steps > * { flex: 3; }
+.visit-steps > :last-child { flex: 4; }
+.visit-steps button { padding-inline: var(--space-1); touch-action: none; }
+
+.cover {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-5);
+  overflow-y: auto;
+  padding: var(--space-16) var(--space-6) max(var(--space-6), env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+.cover > * { flex: none; width: min(var(--panel-width), 100%); }
+.cover h1, .cover p { margin: 0; }
+.cover__middle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  margin: auto 0;
+}
+.cover__status { color: var(--text-dim); text-align: center; }
+.cover__status strong { color: var(--text); font-weight: var(--weight-semibold); }
+.cover--failure .trace { margin-top: auto; }
+.cover__text { display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: auto; }
+.cover__text h1 { font: var(--weight-display) var(--text-xl) / var(--leading-tight) var(--font-display); }
+.cover__text p { color: var(--text-dim); font-size: var(--text-sm); }
+.cover__actions { display: flex; flex-direction: column; gap: var(--space-2); }
+
+@media (min-width: 900px) {
+  .visit-panel { bottom: var(--space-6); border-radius: var(--radius-camera); }
+}

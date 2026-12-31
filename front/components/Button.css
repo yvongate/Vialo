@@ -1,0 +1,40 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--button-height);
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font: var(--weight-semibold) var(--text-md) / var(--leading-tight) var(--font);
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease), filter var(--duration-fast) var(--ease);
+}
+.button--film { background: var(--accent); color: var(--accent-text); }
+.button--visit { background: var(--success-fill); color: var(--success-fill-text); }
+.button--primary { background: var(--text); color: var(--bg); }
+.button--second { border-color: var(--border); background: transparent; color: var(--text); }
+.button--danger { min-height: var(--touch-min); background: transparent; color: var(--danger); }
+.button--stacked { flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-2); font-size: var(--text-sm); }
+.button--icon { flex: none; width: var(--touch-min); min-height: var(--touch-min); padding: 0; }
+[data-surface="immersive"] .button--second { border-color: transparent; background: var(--surface); }
+.button:hover:enabled { filter: brightness(0.94); }
+.button--second:hover:enabled, .button--danger:hover:enabled { background: var(--surface); }
+.button:active:enabled { transform: scale(0.98); }
+.button:disabled { cursor: default; opacity: 0.55; }
+.button[aria-busy="true"] { cursor: progress; opacity: 0.8; }
+.button[aria-busy="true"]::before {
+  content: "";
+  width: var(--space-4);
+  height: var(--space-4);
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: button-spin 0.8s linear infinite;
+}
+@keyframes button-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .button[aria-busy="true"]::before { animation: none; }
+}

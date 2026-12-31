@@ -19,15 +19,29 @@
   --danger-soft: #fbe7e4;
   --success: #0b7a4b;           /* faite : rues, envoi, « Visiter » */
   --success-fill: #0b7a4b;      /* fond de « Visiter », texte blanc, dans les deux thèmes */
+  --success-fill-text: #ffffff;
   --success-soft: #dcf0e5;
   --success-text: #075c38;
   --reserved: #87938c;          /* réservée par quelqu'un d'autre */
+  --plate: #13231c;             /* plaque de rue : encre et filet blanc, dans les deux thèmes */
+  --plate-text: #ffffff;
   --record: #ff4b3e;            /* déclencheur et témoin d'enregistrement */
   --focus: #1b66d1;
+  --qr-ink: #13231c;            /* code QR : encre sur blanc, dans les deux thèmes */
+  --qr-paper: #ffffff;
+  --scrim: rgba(19, 35, 28, 0.6);   /* derrière une confirmation */
+
+  /* Fond de carte */
+  --map-ground: #e9eeea;
+  --map-building: #dae2dd;
+  --map-road: #fbfcfb;
+  --map-green: #cfe3d3;
+  --map-water: #cddfe2;
 
   /* Type : Barlow pour le texte, Barlow Semi Condensed pour les rues, titres et chiffres */
   --font: "Barlow", system-ui, sans-serif;
   --font-display: "Barlow Semi Condensed", "Barlow", system-ui, sans-serif;
+  --text-map: 12px;             /* la mention de la carte seulement */
   --text-xs: 13px;
   --text-sm: 15px;
   --text-base: 16px;
@@ -35,6 +49,7 @@
   --text-lg: 22px;
   --text-xl: 28px;
   --text-2xl: 36px;
+  --text-figure: 26px;          /* chiffres */
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
@@ -72,6 +87,9 @@
   --container: 1120px;
   --touch-min: 48px;
   --button-height: 56px;
+  --panel-width: 390px;         /* fiche et compteur sur un écran large */
+  --qr-size: 248px;
+  --qr-size-short: 192px;       /* écran bas : « Copier le lien » reste visible sans défiler */
 }
 
 /* Caméra et visite : la rue porte la couleur, l'interface est sombre.
@@ -105,6 +123,12 @@
   --success: #4fd897;           /* traits et textes ; le fond de « Visiter » reste --success-fill */
   --success-soft: #143a29;
   --success-text: #8fe8bc;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --map-ground: #13231c;
+  --map-building: #1d2e26;
+  --map-road: #2a3d34;
+  --map-green: #173529;
+  --map-water: #16323a;
   color-scheme: dark;
 }
 

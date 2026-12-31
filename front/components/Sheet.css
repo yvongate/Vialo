@@ -1,0 +1,64 @@
+.sheet__body {
+  position: fixed;
+  z-index: 3;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-height: 72dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--space-5) max(var(--space-5), env(safe-area-inset-bottom));
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--surface-float);
+  box-shadow: var(--shadow-float);
+}
+.sheet__body > * { flex: none; margin: 0; }
+.sheet__handle { display: flex; justify-content: center; padding: var(--space-2) 0 var(--space-1); touch-action: none; }
+.sheet__handle::before { content: ""; width: 36px; height: var(--space-1); border-radius: var(--space-1); background: var(--border); }
+.sheet__title { font: var(--weight-display) var(--text-xl) / var(--leading-tight) var(--font-display); }
+.sheet__title:focus:not(:focus-visible) { outline: none; }
+.sheet__photo { display: block; width: 100%; height: 148px; object-fit: cover; border-radius: var(--radius-control); }
+.sheet__close {
+  position: fixed;
+  z-index: 4;
+  top: max(var(--space-4), env(safe-area-inset-top));
+  left: var(--space-4);
+  display: grid;
+  place-items: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface-float);
+  box-shadow: var(--shadow-float);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease);
+}
+.sheet__close:hover { background: var(--surface); }
+.sheet__close:active { transform: scale(0.98); }
+
+@media (max-width: 899px) {
+  .sheet--tall .sheet__body { max-height: calc(100dvh - var(--space-16) - var(--space-8)); }
+}
+
+@media (min-width: 900px) {
+  .sheet__body {
+    top: var(--space-6);
+    right: auto;
+    bottom: auto;
+    left: var(--space-6);
+    width: var(--panel-width);
+    max-height: calc(100dvh - 2 * var(--space-6));
+    padding: var(--space-5);
+    border-radius: var(--radius-sheet);
+  }
+  .sheet__handle { display: none; }
+  .sheet__close {
+    top: var(--space-6);
+    left: calc(var(--space-6) + var(--panel-width) + var(--space-3));
+  }
+}

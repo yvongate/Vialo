@@ -1,0 +1,13 @@
+.empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border-radius: var(--radius-sheet);
+  background: var(--surface-float);
+  box-shadow: var(--shadow-float);
+}
+.empty h2, .empty p { margin: 0; }
+.empty p { color: var(--text-dim); overflow-wrap: anywhere; }
+.empty .icon { width: var(--space-8); height: var(--space-8); }
+.empty__title { font: var(--weight-display) var(--text-xl) / var(--leading-tight) var(--font-display); }

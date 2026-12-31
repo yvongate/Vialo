@@ -1,7 +1,7 @@
 # Projets utilisés
 
 Vialo s'appuie sur les projets ci-dessous. Leur code et leurs poids ne sont pas copiés dans ce dépôt :
-ils sont téléchargés à l'installation.
+ils sont téléchargés à l'installation. Seuls les polices et les tracés des rues sont copiés.
 
 | Projet | Rôle dans Vialo | Licence |
 |---|---|---|
@@ -11,7 +11,49 @@ ils sont téléchargés à l'installation.
 | [Spark](https://github.com/sparkjsdev/spark) | affiche la scène dans le navigateur | [MIT](https://github.com/sparkjsdev/spark/blob/main/LICENSE), © 2025 World Labs Technologies, Inc. |
 | [three.js](https://github.com/mrdoob/three.js) | 3D dans le navigateur | [MIT](https://github.com/mrdoob/three.js/blob/dev/LICENSE), © 2010-2026 three.js authors |
 
-Les autres bibliothèques sont listées dans `back/worker/pyproject.toml` et `front/package.json`.
+## Carte
+
+| Projet | Rôle dans Vialo | Licence |
+|---|---|---|
+| [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) | dessine la carte | [BSD 3-Clause](https://github.com/maplibre/maplibre-gl-js/blob/v6.23.1/LICENSE.txt), © MapLibre contributors |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | tracé et noms des rues (`back/api/missions.geojson`, copié dans ce dépôt) et données du fond de carte | ODbL 1.0, © les contributeurs d'OpenStreetMap |
+| [OpenFreeMap](https://openfreemap.org/) et [OpenMapTiles](https://openmaptiles.org/) | tuiles et lettres du fond de carte, chargées à l'affichage | service libre ; schéma © OpenMapTiles (CC BY 4.0) |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | dessine le code QR qui fait visiter une rue | MIT, © 2009 Kazuhiko Arase |
+
+## Application Android
+
+| Projet | Rôle dans Vialo | Licence |
+|---|---|---|
+| [Expo](https://github.com/expo/expo), dont expo-file-system et expo-font | construit l'application, garde les fichiers, charge les polices | [MIT](https://github.com/expo/expo/blob/main/LICENSE), © 650 Industries, Inc. |
+| [React Native](https://github.com/facebook/react-native) et [React](https://github.com/facebook/react) | écrans natifs | MIT, © Meta Platforms, Inc. |
+| [react-native-webview](https://github.com/react-native-webview/react-native-webview) | affiche la page de la carte | MIT |
+| [expo-location](https://github.com/expo/expo/tree/main/packages/expo-location) | la position GPS d'une rue filmée | MIT, © 650 Industries, Inc. |
+| [expo-notifications](https://github.com/expo/expo/tree/main/packages/expo-notifications) | notifications créées par le téléphone, sans service sur Internet | MIT, © 650 Industries, Inc. |
+| [expo-background-task](https://github.com/expo/expo/tree/main/packages/expo-background-task) et [expo-task-manager](https://github.com/expo/expo/tree/main/packages/expo-task-manager) | réveil en arrière-plan pour demander ce que deviennent les rues | MIT, © 650 Industries, Inc. |
+| [tus-android-client](https://github.com/tus/tus-android-client) et [tus-java-client](https://github.com/tus/tus-java-client) | envoi de la vidéo avec reprise, dans notre module Kotlin | MIT |
+| [CameraX](https://developer.android.com/media/camera/camerax) | aperçu et enregistrement vidéo, dans notre module Kotlin | Apache 2.0, The Android Open Source Project |
+
+## Polices
+
+[Barlow et Barlow Semi Condensed](https://github.com/jpt/barlow), © 2017 The Barlow Project Authors, sont
+copiées dans `front/fonts/` sous la [licence SIL Open Font 1.1](front/fonts/OFL.txt).
+
+## Serveur
+
+| Projet | Rôle dans Vialo | Licence |
+|---|---|---|
+| [FastAPI](https://github.com/fastapi/fastapi) | l'API | MIT |
+| [tuspyserver](https://pypi.org/project/tuspyserver/) | reçoit les envois avec reprise (protocole tus) | MIT |
+| [Uvicorn](https://github.com/Kludex/uvicorn) | fait tourner l'API | BSD 3-Clause |
+| [Pydantic](https://github.com/pydantic/pydantic) | vérifie les fichiers et les réponses | MIT |
+| [SQLAlchemy](https://github.com/sqlalchemy/sqlalchemy) et [Alembic](https://github.com/sqlalchemy/alembic) | base SQLite et ses migrations | MIT |
+| [Pillow](https://github.com/python-pillow/Pillow) | découpe la photo d'une rue | MIT-CMU |
+| [argon2-cffi](https://github.com/hynek/argon2-cffi) | garde l'empreinte Argon2 des mots de passe | MIT |
+| [Boto3](https://github.com/boto/boto3) | dépose et reprend les fichiers du volume RunPod | Apache 2.0 |
+| [runpod-python](https://github.com/runpod/runpod-python) | enveloppe du calcul, dans l'image RunPod | MIT |
+
+Les autres bibliothèques, dont les outils de test, sont listées dans les fichiers `pyproject.toml` de
+`back/` et dans `front/package.json`.
 
 ## Restriction sur le modèle de distances
 

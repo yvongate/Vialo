@@ -1,0 +1,12 @@
+.qr {
+  align-self: center;
+  width: min(100%, var(--qr-size));
+  aspect-ratio: 1;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--qr-paper);
+  fill: var(--qr-ink);
+}
+@media (max-height: 799px) {
+  .qr { width: min(100%, var(--qr-size-short)); }
+}

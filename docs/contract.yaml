@@ -3,13 +3,18 @@ info:
   title: API Vialo
   version: "1"
   description: >
-    Contrat entre back/api, l'application Android et front. Joignable sur le Wi-Fi local seulement.
+    Contrat entre back/api, l'application Android et front. Joignable sur le Wi-Fi local seulement :
+    une adresse hors du réseau local reçoit 403 (code: local_only). De même un en-tête Host qui n'est
+    ni une adresse IP locale, ni localhost, ni un nom local (sans point, en .local, .lan, .home,
+    .home.arpa, .internal, .localhost, ou le nom complet de la machine du serveur).
     Champs en snake_case, identifiants UUID générés par l'API, dates ISO 8601 en UTC.
 
 paths:
   /api/missions:
     get:
       summary: Toutes les missions du quartier
+      description: >
+        Les bouts de rue seulement : les missions d'essai, sans tracé, ne sont pas listées.
       responses:
         "200":
           description: Liste des missions
@@ -32,14 +37,49 @@ paths:
               schema: { $ref: "#/components/schemas/Mission" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/missions/{mission_id}/neighbors:
+    parameters:
+      - { $ref: "#/components/parameters/MissionId" }
+    get:
+      summary: Les rues faites qui touchent un bout de cette rue (E07)
+      description: >
+        Deux missions se touchent quand leurs tracés ont un bout au même point. Seules les missions
+        faites sont données, une fois par bout partagé. La liste est vide si aucune ne la touche.
+      responses:
+        "200":
+          description: Les voisines
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Neighbor" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/missions/{mission_id}/reservation:
     parameters:
       - { $ref: "#/components/parameters/MissionId" }
     post:
       summary: Réserver une mission libre avant de partir filmer
+      description: >
+        Demande une session (E06). La rue portera le pseudo de ce compte une fois filmée.
+        L'envoi des vidéos et l'abandon n'en demandent pas : le jeton de réservation suffit.
+      security:
+        - session: []
+      parameters:
+        - name: X-Reservation-Key
+          in: header
+          required: false
+          description: >
+            Clé tirée au hasard par l'application, gardée avant la demande et envoyée avec elle. La
+            redonner, avec le même compte, sur la même mission encore réservée par elle, rend la même
+            réservation (même identifiant, même jeton) au lieu de mission_not_free : pour une réponse
+            perdue. La base n'en garde rien de plus. Sans clé, une seconde demande est refusée.
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{22,128}$" }
       responses:
         "201":
-          description: Mission réservée. Le jeton n'est donné qu'une fois.
+          description: >
+            Mission réservée. Le jeton n'est donné que dans cette réponse, et redonné seulement à la
+            même demande avec la même clé.
           content:
             application/json:
               schema:
@@ -48,9 +88,19 @@ paths:
                 properties:
                   reservation_id: { type: string, format: uuid }
                   reservation_token: { type: string }
+        "401":
+          description: "code: session_required (aucune session ouverte)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409":
           description: "code: mission_not_free"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "code: bad_request (X-Reservation-Key mal formée). Rien n'a changé."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -63,8 +113,17 @@ paths:
           schema: { type: string }
       responses:
         "204": { description: La mission est libre }
-        "403": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
+        "403":
+          description: "code: bad_reservation (ce n'est pas le jeton de cette réservation)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "code: mission_not_reserved (libre, en calcul ou faite : rien à abandonner)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/reservations/{reservation_id}:
     parameters:
@@ -73,7 +132,9 @@ paths:
       summary: Ce que devient un essai, pour le téléphone qui l'a filmé
       description: >
         Reste juste après un refus, même si la mission a été reprise par une autre personne.
-        Une réservation abandonnée sans aucun morceau reçu répond 404.
+        Une réservation abandonnée sans refus répond 404, même si des morceaux avaient été reçus.
+        `captures` liste les morceaux reçus en entier : le téléphone n'efface une vidéo qu'une fois
+        son morceau listé.
       responses:
         "200":
           description: L'essai
@@ -86,8 +147,10 @@ paths:
     post:
       summary: Créer l'envoi d'un morceau (protocole tus 1.0)
       description: >
-        La suite de l'envoi (HEAD, PATCH) suit le protocole tus, servi par tuspyserver.
-        L'en-tête Upload-Metadata porte les clés de UploadMetadata.
+        L'en-tête Upload-Metadata porte les clés de UploadMetadata. La taille (Upload-Length) est
+        obligatoire. La création ne porte aucun octet : ni creation-with-upload, ni
+        creation-defer-length, ni concatenation.
+        La suite de l'envoi se fait à l'adresse rendue dans Location, voir /api/files/{upload_id}.
       x-upload-metadata: { $ref: "#/components/schemas/UploadMetadata" }
       responses:
         "201": { description: "Envoi créé, adresse dans l'en-tête Location" }
@@ -96,11 +159,39 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-        "422":
-          description: "code: bad_metadata"
+        "409":
+          description: "code: already_received (ce morceau de l'essai est déjà reçu)"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "code: bad_metadata, ou bad_request (octets joints, assemblage)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/files/{upload_id}:
+    parameters:
+      - { name: upload_id, in: path, required: true, schema: { type: string } }
+    head:
+      summary: La position déjà reçue (tus)
+      description: >
+        Arrête d'abord un PATCH encore ouvert sur cet envoi, dont les octets reçus sont gardés :
+        la position rendue est celle à laquelle reprendre.
+      responses:
+        "200": { description: "En-têtes Upload-Offset et Upload-Length" }
+        "404": { description: "Envoi inconnu, ou terminé : à vérifier par /api/reservations, puis à recréer" }
+        "410": { description: "Envoi expiré (5 jours) : à recréer" }
+    patch:
+      summary: La suite des octets (tus)
+      description: >
+        Aussi en POST avec X-HTTP-Method-Override: PATCH. Content-Length est facultatif (le
+        client Android envoie en flux). Au dernier octet, la vidéo quitte le dossier des envois
+        et passe à la réception, avant la réponse.
+      responses:
+        "204": { description: "En-tête Upload-Offset" }
+        "404": { description: "Envoi inconnu" }
+        "409": { description: "La position annoncée n'est pas celle du serveur" }
 
   /api/scenes/{scene_id}/{file}:
     parameters:
@@ -127,7 +218,18 @@ paths:
             schema: { $ref: "#/components/schemas/Credentials" }
       responses:
         "201": { description: Compte créé }
-        "409": { $ref: "#/components/responses/Error" }
+        "409":
+          description: "code: pseudo_taken (la casse ne compte pas)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: >
+            code: invalid_pseudo (3 à 20 lettres sans accent, chiffres, « . », « _ » ou « - », en
+            commençant par une lettre ou un chiffre), ou invalid_password (8 à 128 caractères)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/sessions:
     post:
@@ -139,11 +241,27 @@ paths:
             schema: { $ref: "#/components/schemas/Credentials" }
       responses:
         "201":
-          description: Jeton à envoyer dans l'en-tête Authorization Bearer
+          description: Jeton à envoyer dans l'en-tête Authorization Bearer. La session n'expire pas.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SessionToken" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401":
+          description: "code: bad_credentials (pseudo inconnu ou mot de passe faux, sans dire lequel)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      summary: Se déconnecter (E06)
+      description: Ferme la session du jeton présenté. Sans effet s'il est déjà fermé.
+      security:
+        - session: []
+      responses:
+        "204": { description: La session est fermée }
+        "401":
+          description: "code: session_required"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/accounts/password-reset:
     post:
@@ -179,13 +297,34 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: >
+            code: invalid_password (8 à 128 caractères). Refusé avant de regarder le pseudo et le
+            code, qui reste valable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /api/accounts/me/deletion:
     post:
       summary: Supprimer son compte (E06)
-      description: >
-        Les rues faites ou en calcul restent, sans pseudo. Les missions réservées redeviennent libres.
-        Aucune vidéo reçue n'est effacée.
+      description: |
+        Tout change dans une seule transaction, ou rien.
+
+        Effacés : le compte (son pseudo redevient libre), toutes ses sessions, son code de secours.
+
+        Changés : ses missions `reserved` redeviennent `free` ; ses missions `computing` ou `done`
+        gardent leur état, leurs morceaux et leurs scènes, avec `author` à null.
+
+        Gardés : toute vidéo reçue (même celle d'une mission ainsi libérée), les scènes, les tâches
+        et les calculs en cours ou à relancer. Aucun fichier du serveur n'est touché. La copie de la
+        base faite avant une mise à jour garde les comptes de ce jour-là.
+
+        Pour une mission ainsi libérée, `GET /api/reservations/{id}` répond 404 et un nouvel envoi
+        403 `bad_reservation` ; un envoi déjà créé peut finir, sa vidéo est gardée sans changer la
+        mission.
+
+        Côté téléphone, seul un 204 autorise à effacer quelque chose.
       security:
         - session: []
       requestBody:
@@ -199,9 +338,18 @@ paths:
                 password: { type: string }
       responses:
         "204": { description: Compte et sessions supprimés }
-        "401": { $ref: "#/components/responses/Error" }
+        "401":
+          description: "code: session_required (aucune session ouverte, ou compte déjà supprimé)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "403":
-          description: "code: bad_password"
+          description: "code: bad_password. Rien n'a changé."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "code: bad_request (mot de passe absent ou mal formé). Rien n'a changé."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -251,9 +399,10 @@ components:
           items: { $ref: "#/components/schemas/Capture" }
     SessionToken:
       type: object
-      required: [token]
+      required: [token, pseudo]
       properties:
         token: { type: string }
+        pseudo: { type: string, description: Le pseudo tel qu'il a été créé }
     Mission:
       type: object
       required: [id, name, line, length_m, state, captures]
@@ -263,7 +412,11 @@ components:
         line: { type: object, description: GeoJSON LineString, de A à B }
         length_m: { type: number }
         state: { enum: [free, reserved, computing, done] }
-        author: { type: [string, "null"], description: "Pseudo (E06) ; null si le compte a été supprimé" }
+        author:
+          type: [string, "null"]
+          description: >
+            Pseudo de la personne qui a filmé la rue (E06), une fois en calcul ou faite ; null avant,
+            pour une rue filmée sans compte, ou si le compte a été supprimé
         last_rejection:
           type: [object, "null"]
           description: Raison du dernier refus, tant que la mission reste libre
@@ -283,15 +436,33 @@ components:
         task_state: { enum: [queued, running, succeeded, rejected, failed, null] }
         task_stage: { enum: [frames, deblur, poses, depth, splats, export, null] }
         scene_id: { type: [string, "null"], format: uuid }
+    Neighbor:
+      type: object
+      required: [mission_id, name, end, neighbor_end, turn_deg]
+      properties:
+        mission_id: { type: string, format: uuid }
+        name: { type: string }
+        end: { enum: [A, B], description: Le bout partagé de la rue demandée }
+        neighbor_end: { enum: [A, B], description: Le même point, vu de la rue voisine }
+        turn_deg:
+          type: number
+          minimum: -180
+          maximum: 180
+          description: >
+            Où part la voisine pour qui arrive à ce bout : 0 tout droit, 90 à droite, -90 à gauche.
+            Calculé sur les tracés de la carte.
     UploadMetadata:
       type: object
-      required: [mission_id, reservation_token, direction, position, segment_count]
+      required: [mission_id, reservation_token, direction, position, segment_count, filename, filetype]
+      description: >
+        `tuspyserver` a besoin de `filename` et `filetype` pour reprendre un envoi.
       properties:
         mission_id: { type: string, format: uuid }
         reservation_token: { type: string }
         direction: { enum: [out, back] }
         position: { type: integer, minimum: 0, description: Rang du morceau dans sa direction }
         segment_count: { type: integer, minimum: 1, description: Nombre total de morceaux de la mission }
+        filename: { type: string }
         filetype: { enum: [video/mp4, video/quicktime] }
         latitude: { type: number }
         longitude: { type: number }

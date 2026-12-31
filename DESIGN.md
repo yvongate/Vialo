@@ -36,6 +36,16 @@ colors:
   sombre-orange-clair: '#3A2616'
   sombre-vert-clair: '#143A29'
   sombre-rouge: '#FF9B90'
+  carte-sol: '#E9EEEA'
+  carte-bati: '#DAE2DD'
+  carte-rue: '#FBFCFB'
+  carte-vert: '#CFE3D3'
+  carte-eau: '#CDDFE2'
+  sombre-carte-sol: '#13231C'
+  sombre-carte-bati: '#1D2E26'
+  sombre-carte-rue: '#2A3D34'
+  sombre-carte-vert: '#173529'
+  sombre-carte-eau: '#16323A'
 typography:
   ecran: { fontFamily: 'Barlow Semi Condensed', fontSize: 36px, fontWeight: 700, lineHeight: 1.12, letterSpacing: -0.01em }
   titre: { fontFamily: 'Barlow Semi Condensed', fontSize: 28px, fontWeight: 700, lineHeight: 1.12 }
@@ -92,6 +102,12 @@ Le ton est celui d'une personne du quartier qui guide : des phrases courtes, des
 - **Enregistre** `{colors.enregistre}` : le déclencheur et le témoin d'enregistrement, rien d'autre.
 
 - **Lampe** `{colors.lampe}` : les maisons éclairées de la couverture GitHub. Jamais dans l'application, donc absente de `tokens.css`.
+
+### Fond de carte
+
+Le fond s'efface derrière le trait : sol `{colors.carte-sol}`, bâti `{colors.carte-bati}`, rues `{colors.carte-rue}`, parcs et terrains `{colors.carte-vert}`, eau `{colors.carte-eau}`. Chacun a sa valeur `sombre-`. Aucun commerce, icône ni nom venant du fond : seuls les noms des rues à filmer sont écrits.
+
+Derrière une confirmation, la carte est voilée : encre à 60 % (noir en thème sombre).
 
 ### Thème sombre
 
@@ -158,7 +174,7 @@ Dans une fiche, la rue choisie porte ses deux bouts, A et B ; les autres passent
 
 **Le choix unique.** Une ligne par choix, rond à droite ; choisi : anneau vert épais.
 
-**Le code QR.** Encre sur blanc, même en thème sombre, avec une marge blanche.
+**Le code QR.** Encre sur blanc, même en thème sombre, avec une marge blanche ; 248 px de côté au plus, 192 px sur un écran de moins de 800 px de haut.
 
 **La flèche au sol.** Chevron blanc en perspective, bord sombre. Au carrefour, une flèche par rue faite, avec sa plaque.
 

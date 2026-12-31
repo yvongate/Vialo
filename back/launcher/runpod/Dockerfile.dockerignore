@@ -1,0 +1,8 @@
+# Le contexte est la racine du dépôt : rien d'autre que le nécessaire, et surtout ni .env ni data/.
+*
+!back/worker
+!back/launcher/runpod/handler.py
+back/worker/.venv
+back/worker/tests
+back/worker/notebook
+**/__pycache__
