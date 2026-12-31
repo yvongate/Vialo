@@ -3,7 +3,9 @@
 Chacune fait sa transaction : la tâche, la scène et la mission changent ensemble ou pas du tout.
 """
 
+import base64
 import hashlib
+import hmac
 import secrets
 from dataclasses import dataclass
 from datetime import datetime
@@ -75,6 +77,13 @@ def reservation_captures(session: Session, reservation_id: str) -> list[Capture]
     )
 
 
+def essay_captures(sessions: Sessions, capture_id: str) -> list[str]:
+    """Les identifiants des morceaux de l'essai auquel appartient celui-ci, lui compris."""
+    with sessions.begin() as session:
+        reservation_id = session.get_one(Capture, capture_id).reservation_id
+        return [capture.id for capture in reservation_captures(session, reservation_id)]
+
+
 def _mission(session: Session, mission_id: str) -> Mission:
     mission = session.get(Mission, mission_id)
     if mission is None:
@@ -108,25 +117,31 @@ def create_trial_mission(sessions: Sessions) -> str:
         return mission.id
 
 
-def reserve_mission(
-    sessions: Sessions,
-    mission_id: str,
-    token_hash: str | None = None,
-    account_id: str | None = None,
-) -> str:
-    """Passe une mission libre à réservée et rend l'identifiant de l'essai."""
+def _reserve(
+    session: Session,
+    mission: Mission,
+    reservation_id: str,
+    token_hash: str | None,
+    account_id: str | None,
+) -> None:
+    # Le compte a pu être supprimé depuis que la route a reconnu sa session.
+    if account_id is not None and session.get(Account, account_id) is None:
+        raise StateError("session_required", "Connectez-vous pour continuer.")
+    if mission.state != "free":
+        raise StateError("mission_not_free", "Cette mission n'est pas libre.")
+    mission.state = "reserved"
+    mission.reservation_id = reservation_id
+    mission.reservation_token_hash = token_hash
+    mission.account_id = account_id
+
+
+def reserve_mission(sessions: Sessions, mission_id: str) -> str:
+    """Réserve une mission libre sans jeton ni compte (commande de dépôt) et rend l'identifiant
+    de l'essai."""
     with sessions.begin() as session:
-        # Le compte a pu être supprimé depuis que la route a reconnu sa session.
-        if account_id is not None and session.get(Account, account_id) is None:
-            raise StateError("session_required", "Connectez-vous pour continuer.")
-        mission = _mission(session, mission_id)
-        if mission.state != "free":
-            raise StateError("mission_not_free", "Cette mission n'est pas libre.")
-        mission.state = "reserved"
-        mission.reservation_id = new_id()
-        mission.reservation_token_hash = token_hash
-        mission.account_id = account_id
-        return mission.reservation_id
+        reservation_id = new_id()
+        _reserve(session, _mission(session, mission_id), reservation_id, None, None)
+        return reservation_id
 
 
 def token_hash(token: str) -> str:
@@ -134,10 +149,30 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def reserve_with_token(sessions: Sessions, mission_id: str, account_id: str) -> tuple[str, str]:
-    """(identifiant de l'essai, jeton). Seule l'empreinte du jeton est gardée."""
-    token = secrets.token_urlsafe(32)
-    return reserve_mission(sessions, mission_id, token_hash(token), account_id), token
+def _token_from(key: str, reservation_id: str) -> str:
+    """Le même jeton pour la même clé et le même essai : il se redonne sans avoir été gardé."""
+    digest = hmac.digest(key.encode(), reservation_id.encode(), "sha256")
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def reserve_with_token(
+    sessions: Sessions, mission_id: str, account_id: str, key: str | None = None
+) -> tuple[str, str]:
+    """(identifiant de l'essai, jeton). La base ne garde que l'empreinte du jeton.
+
+    `key` : la clé tirée au hasard par l'application. La redonner, avec le même compte, sur une rue
+    encore réservée par elle, rend la même réservation : la première réponse s'était perdue.
+    """
+    with sessions.begin() as session:
+        mission = _mission(session, mission_id)
+        if key and mission.state == "reserved" and mission.account_id == account_id:
+            token = _token_from(key, mission.reservation_id)
+            if secrets.compare_digest(mission.reservation_token_hash or "", token_hash(token)):
+                return mission.reservation_id, token
+        reservation_id = new_id()
+        token = _token_from(key, reservation_id) if key else secrets.token_urlsafe(32)
+        _reserve(session, mission, reservation_id, token_hash(token), account_id)
+        return reservation_id, token
 
 
 def abandon_mission(sessions: Sessions, mission_id: str, token: str) -> None:

@@ -76,11 +76,16 @@ def list_neighbors(mission_id: str, sessions: SessionsDep) -> list[schemas.Neigh
 
 @router.post("/{mission_id}/reservation", status_code=201)
 def reserve(
-    mission_id: str, sessions: SessionsDep, account_id: AccountDep
+    mission_id: str,
+    sessions: SessionsDep,
+    account_id: AccountDep,
+    key: Annotated[
+        str | None, Header(alias="X-Reservation-Key", pattern=r"^[A-Za-z0-9_-]{22,128}$")
+    ] = None,
 ) -> schemas.ReservationCreated:
     try:
         reservation_id, token = states.reserve_with_token(
-            sessions, known_id(mission_id), account_id
+            sessions, known_id(mission_id), account_id, key
         )
     except states.StateError as error:
         raise _refused(error) from None

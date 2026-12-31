@@ -1,4 +1,5 @@
-"""Retrouver un calcul lancé avant un redémarrage du lanceur.
+"""Les processus du lanceur : être le seul à traiter la file, et retrouver un calcul lancé avant
+un redémarrage.
 
 Un numéro de processus seul ne suffit pas : après un redémarrage du PC, un autre programme peut
 le porter. On le compare donc avec sa date de démarrage.
@@ -7,6 +8,8 @@ le porter. On le compare donc avec sa date de démarrage.
 import os
 import signal
 import subprocess
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -50,6 +53,29 @@ def _linux_start_mark(pid: int) -> str | None:
 def start_mark(pid: int) -> str | None:
     """Marque de démarrage d'un processus vivant, ou `None` s'il n'existe plus."""
     return _windows_start_mark(pid) if os.name == "nt" else _linux_start_mark(pid)
+
+
+@contextmanager
+def exclusive_lock(path: Path) -> Iterator[bool]:
+    """Rend `True` au seul processus qui tient le verrou de ce fichier.
+
+    Le système le reprend à la fin du processus, même tué : rien à nettoyer.
+    """
+    with path.open("a") as file:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                file.seek(0)  # `msvcrt` verrouille à partir de la position courante
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+        else:
+            yield True
 
 
 def detached() -> dict:

@@ -11,7 +11,7 @@ from .routes import accounts, missions, pages, reservations, scenes
 from .settings import PROJECT_ROOT
 from .storage import Storage
 from .streets import load_streets
-from .uploads import LatestRequestWins, UnannouncedLength, upload_router
+from .uploads import LatestRequestWins, UnannouncedLength, purge_old_uploads, upload_router
 
 STREETS_FILE = PROJECT_ROOT / "back" / "api" / "missions.geojson"
 PAGES_DIR = PROJECT_ROOT / "front" / "dist"
@@ -25,6 +25,7 @@ def create_app(
     app.state.storage = storage
     app.state.sessions = open_database(storage)
     load_streets(app.state.sessions, streets)
+    purge_old_uploads(storage)
     add_error_handlers(app)
     app.include_router(missions.router)
     app.include_router(reservations.router)

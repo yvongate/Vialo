@@ -13,7 +13,9 @@ from pathlib import Path
 import fake_runpod
 import pytest
 from fastapi.testclient import TestClient
+from samples import write_video
 from test_local import SAMPLES, STUB, Stub, tick_until_closed, wait_for_call
+from vialo_api import reception, states
 from vialo_api.app import create_app
 from vialo_api.formats import STAGES
 
@@ -172,6 +174,35 @@ def test_failure_keeps_the_stages_on_the_volume_and_a_retry_resumes(
     first, second = stub.calls()
     assert first["--work"] == second["--work"]
     assert cloud.files(f"captures/{capture_id}") == []
+
+
+def test_a_refused_essay_takes_its_failed_segments_off_the_volume(tmp_path, server, stub, cloud):
+    mission_id = states.create_trial_mission(server.sessions)
+    reservation_id = states.reserve_mission(server.sessions, mission_id)
+    video = write_video(tmp_path / "morceau.mp4")
+    first, second = (
+        reception.receive_capture(
+            server.sessions,
+            server.storage,
+            mission_id=mission_id,
+            reservation_id=reservation_id,
+            direction="out",
+            position=position,
+            segment_count=2,
+            source=video,
+        ).capture_id
+        for position in range(2)
+    )
+    stub.set("fail")
+    launcher = runpod_launcher(server)
+    assert tick_until_closed(launcher, server, first) == "failed"
+    assert "input/video.mp4" in cloud.files(f"captures/{first}")
+    stub.set("reject")
+
+    assert tick_until_closed(launcher, server, second) == "rejected"
+
+    assert cloud.files(f"captures/{first}") == []
+    assert (server.storage.input(first) / "video.mp4").is_file()
 
 
 def test_an_old_report_is_erased_before_each_launch(server, stub, cloud):

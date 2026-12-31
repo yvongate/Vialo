@@ -176,6 +176,65 @@ def test_a_reservation_without_token_cannot_be_abandoned_from_outside(client, se
     assert state_of(client, mission_id) == "reserved"
 
 
+KEY = "cle-tiree-au-hasard-0123456789"
+
+
+def reserve_with_key(client, mission_id, key=KEY, **headers):
+    return client.post(
+        f"/api/missions/{mission_id}/reservation", headers={"X-Reservation-Key": key} | headers
+    )
+
+
+def test_a_lost_reservation_answer_is_given_again_with_the_same_key(client):
+    mission_id = first_id(client)
+    first = reserve_with_key(client, mission_id)
+
+    again = reserve_with_key(client, mission_id)
+
+    assert again.status_code == 201 and again.json() == first.json()
+    assert KEY not in again.text and state_of(client, mission_id) == "reserved"
+    assert abandon(client, mission_id, again.json()["reservation_token"]).status_code == 204
+    # Libre puis réservée à nouveau : un autre essai, un autre jeton.
+    renewed = reserve_with_key(client, mission_id).json()
+    assert renewed["reservation_id"] != first.json()["reservation_id"]
+    assert renewed["reservation_token"] != first.json()["reservation_token"]
+
+
+def test_nobody_else_takes_a_reserved_street_back(client):
+    mission_id = first_id(client)
+    token = reserve_with_key(client, mission_id).json()["reservation_token"]
+    credentials = {"pseudo": "voisin", "password": "mot-de-passe-du-voisin"}
+    client.post("/api/accounts", json=credentials)
+    other = client.post("/api/sessions", json=credentials).json()["token"]
+
+    for answer in (
+        reserve_with_key(client, mission_id, "une-autre-cle-0123456789"),
+        client.post(f"/api/missions/{mission_id}/reservation"),
+        reserve_with_key(client, mission_id, Authorization=f"Bearer {other}"),
+    ):
+        assert answer.status_code == 409 and answer.json()["code"] == "mission_not_free"
+    assert abandon(client, mission_id, token).status_code == 204
+
+
+def test_a_street_reserved_without_a_key_is_not_given_again(client):
+    mission_id = first_id(client)
+    client.post(f"/api/missions/{mission_id}/reservation")
+
+    assert reserve_with_key(client, mission_id).status_code == 409
+
+
+@pytest.mark.parametrize(
+    "key", ["", "trop-courte", "avec des espaces dedans 0123456789", "a" * 129]
+)
+def test_a_weak_or_malformed_reservation_key_is_refused(client, key):
+    mission_id = first_id(client)
+
+    answer = reserve_with_key(client, mission_id, key)
+
+    assert answer.status_code == 422 and answer.json()["code"] == "bad_request"
+    assert state_of(client, mission_id) == "free"
+
+
 @pytest.mark.parametrize("mission_id", ["11111111-1111-1111-1111-111111111111", "x"])
 def test_unknown_missions_are_not_found(client, mission_id):
     for answer in (

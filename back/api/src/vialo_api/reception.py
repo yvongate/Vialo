@@ -7,6 +7,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from . import states
 from .db import Sessions
@@ -101,7 +102,15 @@ def receive_capture(
         longitude=location.longitude if location else None,
         heading_deg=location.heading_deg if location else None,
     )
-    states.record_capture(sessions, capture, refusal)
+    try:
+        states.record_capture(sessions, capture, refusal)
+    except IntegrityError:
+        # Le même morceau est arrivé par ailleurs depuis la vérification ci-dessus : rien ne
+        # reste de celui-ci, et une vidéo déplacée retourne d'où elle vient.
+        if move:
+            shutil.move(video, source)
+        shutil.rmtree(storage.capture(capture_id))
+        raise states.StateError("already_received", "Ce morceau est déjà reçu.") from None
     return Received(capture_id, refusal)
 
 

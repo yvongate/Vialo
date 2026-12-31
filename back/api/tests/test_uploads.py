@@ -382,3 +382,52 @@ def test_three_pieces_with_one_refused_free_the_street_and_show_no_scene(session
     assert [c["scene_id"] for c in refused["captures"]] == [None, None, None]
     mission = client.get(f"/api/missions/{held['mission_id']}").json()
     assert mission["state"] == "free" and mission["captures"] == []
+
+
+def test_old_uploads_are_erased_at_startup(storage, client):
+    held = reserve(client)
+    data = video(size=1000)
+    old = path_of(create(client, len(data), fields(held, segment_count="2")))
+    patch(client, old, 0, data[:500])
+    six_days_ago = time.time() - 6 * 24 * 60 * 60
+    for path in files_in_uploads(storage):
+        os.utime(path, (six_days_ago, six_days_ago))
+    recent = path_of(create(client, len(data), fields(held, segment_count="2", position="1")))
+
+    with TestClient(create_app(storage)) as restarted:
+        assert restarted.head(old, headers=TUS).status_code == 404
+        assert offset_of(restarted, recent) == 0
+    kept = {path.name.split(".")[0] for path in files_in_uploads(storage)}
+    assert kept == {recent.rsplit("/", 1)[1]}
+
+
+def test_only_a_local_host_name_is_answered(storage):
+    """Un site d'Internet qui fait pointer son nom vers le serveur ne lit rien."""
+    client = TestClient(create_app(storage), client=("192.168.1.20", 5000))
+
+    def get(host):
+        return client.get("/api/missions", headers={"Host": host})
+
+    for host in (
+        "192.168.1.10:8000",
+        "127.0.0.1:8000",
+        "localhost:8000",
+        "[::1]:8000",
+        "[fe80::1]:8000",
+        "mon-pc:8000",
+        "Mon-PC.local.",
+        "mon-pc.home:8000",
+        socket.getfqdn(),
+    ):
+        assert get(host).status_code == 200, host
+    for host in (
+        "exemple.com:8000",
+        "exemple.com",
+        "localhost.exemple.com",
+        "192.168.1.10.nip.io:8000",
+        "8.8.8.8",
+        "[2001:4860:4860::8888]:8000",
+        "",
+    ):
+        answer = get(host)
+        assert answer.status_code == 403 and answer.json()["code"] == "local_only", host

@@ -7,8 +7,10 @@ la vidéo reste rattachée au bon essai, même si la rue a été libérée penda
 
 import asyncio
 import json
+import logging
 import os
 import secrets
+import time
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -28,8 +30,11 @@ from .reception import receive_capture
 from .storage import Storage
 
 PREFIX = "api/files"
+# Au-delà, un envoi ne reprend plus (410).
+DAYS_TO_KEEP = 5
 # Bien plus qu'un morceau d'une minute, même en haute définition.
 MAX_SIZE = 2 * 1024**3
+log = logging.getLogger(__name__)
 EXTENSIONS = {"video/mp4": ".mp4", "video/quicktime": ".mov"}
 
 # Des chiffres et rien d'autre : `int` accepterait aussi « +1 », « 1_0 » ou des espaces.
@@ -107,6 +112,26 @@ class UploadFiles(LocalFileStorage):
         await asyncio.to_thread(write)
 
 
+def purge_old_uploads(storage: Storage) -> None:
+    """Efface les envois abandonnés ou expirés, que `tuspyserver` ne retire pas seul et dont la
+    fiche porte le jeton de réservation en clair.
+
+    Aucune vidéo reçue n'est là, et le téléphone garde la sienne jusqu'à sa réception (INV-3).
+    """
+    limit = time.time() - DAYS_TO_KEEP * 24 * 60 * 60
+    uploads: dict[str, list[Path]] = {}
+    for path in storage.uploads.rglob("*"):
+        if path.is_file():  # la vidéo, sa fiche et son verrou portent le même début de nom
+            uploads.setdefault(path.name.split(".")[0], []).append(path)
+    for files in uploads.values():
+        try:
+            if max(path.stat().st_mtime for path in files) < limit:
+                for path in files:
+                    path.unlink()
+        except OSError:
+            log.warning("Envoi ancien impossible à effacer : %s", files[0], exc_info=True)
+
+
 def upload_router(sessions: Sessions, storage: Storage) -> APIRouter:
     files = UploadFiles(str(storage.uploads))
 
@@ -169,6 +194,7 @@ def upload_router(sessions: Sessions, storage: Storage) -> APIRouter:
         files_dir=str(storage.uploads),
         storage=files,
         max_size=MAX_SIZE,
+        days_to_keep=DAYS_TO_KEEP,
         pre_create_dep=before_create,
         file_dep=name_upload,
         upload_complete_dep=when_complete,

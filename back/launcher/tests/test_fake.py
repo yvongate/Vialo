@@ -1,7 +1,9 @@
 """E03-REQ-04, 05 et 10 : la file et le mode `fake`."""
 
+import contextlib
 import json
 import shutil
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -127,3 +129,71 @@ def test_bad_settings_stop_the_launcher_without_touching_the_queue(monkeypatch, 
         cli.main(["run", "--until-idle"])
 
     assert server.task(capture_id).state == "queued"
+
+
+def refuse(*_args):
+    raise OSError("clé révoquée")
+
+
+def tick_through_errors(launcher, times=10) -> None:
+    """Comme `run` : un incident est passé, et le suivi reprend."""
+    for _ in range(times):
+        with contextlib.suppress(OSError):
+            launcher.tick()
+
+
+@pytest.mark.parametrize("broken", ["poll", "fetch"])
+def test_a_job_that_can_no_longer_be_followed_stops_blocking_the_queue(
+    monkeypatch, server, fake_scene, broken
+):
+    _, first = server.deposit()
+    _, second = server.deposit()
+    launcher = fake_launcher(server, fake_scene)
+    launcher.max_duration = timedelta(0)
+    launcher.tick()
+    monkeypatch.setattr(launcher.runner, broken, refuse)
+    monkeypatch.setattr(launcher.runner, "cancel", refuse)
+
+    tick_through_errors(launcher, 4)
+    assert server.task(first).state == "running"  # un incident passager ne suffit pas
+    tick_through_errors(launcher, 1)
+
+    task = server.task(first)
+    assert (task.state, task.code) == ("failed", "timeout")
+    launcher.tick()
+    assert server.task(second).state == "running"
+    cli.main(["retry", first])
+    assert server.task(first).state == "queued"
+
+
+def test_errors_before_the_maximum_duration_never_close_a_task(monkeypatch, server, fake_scene):
+    _, capture_id = server.deposit()
+    launcher = fake_launcher(server, fake_scene)
+    launcher.tick()
+    monkeypatch.setattr(launcher.runner, "fetch", refuse)
+
+    tick_through_errors(launcher)
+
+    assert server.task(capture_id).state == "running"
+
+
+def test_a_second_launcher_on_the_same_data_stops(monkeypatch, server, fake_scene):
+    _, capture_id = server.deposit()
+    monkeypatch.setenv("VIALO_RUNNER", "fake")
+    monkeypatch.setenv("VIALO_FAKE_SCENE", str(fake_scene))
+    run = Launcher.run
+    seen = []
+
+    def start_another_meanwhile(self, interval, until_idle):
+        monkeypatch.setattr(Launcher, "run", run)
+        with pytest.raises(SystemExit, match="déjà"):
+            cli.main(["run", "--until-idle", "--interval", "0"])
+        seen.append(server.task(capture_id).state)
+
+    monkeypatch.setattr(Launcher, "run", start_another_meanwhile)
+    cli.main(["run"])
+    assert seen == ["queued"]
+
+    # Le premier arrêté, la file se traite à nouveau.
+    cli.main(["run", "--until-idle", "--interval", "0"])
+    assert server.task(capture_id).state == "succeeded"

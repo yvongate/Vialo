@@ -107,7 +107,13 @@ uv run --project back/launcher vialo-launcher run --until-idle  # sans l'option 
 uv run --project back/api vialo-api serve                       # http://127.0.0.1:8000 et le réseau local
 ```
 
-`serve` répond au PC et aux appareils de son réseau local, et refuse toute autre adresse. N'ouvrez aucun port de
+La vidéo déposée ainsi part dans une « mission d'essai », sans tracé : **la carte ne la montre pas**. Visitez-la à
+`http://127.0.0.1:8000/visite/<id>`, avec l'`id` de la mission que `deposit` affiche. Pour qu'une rue passe au vert
+sur la carte, lancez `serve` une première fois (il charge les rues), prenez l'`id` d'une rue libre dans
+http://127.0.0.1:8000/api/missions, puis déposez avec `deposit ma-video.mp4 --mission <id>`.
+
+`serve` répond au PC et aux appareils de son réseau local, et refuse toute autre adresse, comme tout nom de site
+qui n'est pas local (une adresse IP, `localhost`, le nom du PC ou un nom en `.local` conviennent). N'ouvrez aucun port de
 votre box vers Internet. `--host 127.0.0.1` limite le serveur au PC seul. Windows peut demander d'autoriser le
 programme dans son pare-feu : autorisez-le sur les réseaux privés seulement.
 
@@ -137,7 +143,14 @@ carte sans pseudo, les rues réservées redeviennent libres et aucune vidéo re�
 téléphone efface alors la session, les rues de ce compte et leurs vidéos pas encore envoyées. La copie de la base
 faite avant une mise à jour (`db.sqlite.avant-…`) garde les comptes de ce jour-là.
 
-Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoyer la vidéo.
+Un calcul en panne se relance, sans renvoyer la vidéo, depuis la racine :
+
+```sh
+uv run --project back/launcher vialo-launcher retry <morceau>
+```
+
+`<morceau>` est l'identifiant que le lanceur écrit dans son journal (« Morceau … : tâche failed »). Un seul lanceur
+à la fois traite les données : un second `run` s'arrête aussitôt.
 
 ### L'application Android
 
@@ -180,8 +193,14 @@ l'application, saisissez l'adresse du PC sur ce réseau (`ipconfig` la donne), s
 ### Le serveur, avec un GPU loué sur RunPod
 
 En mode `runpod`, le serveur reste sur votre PC : le lanceur envoie la vidéo sur un volume réseau, lance le
-calcul sur RunPod Serverless, puis reprend la scène et efface la vidéo du volume. RunPod n'appelle jamais votre
-PC. Le service est payant, et ce mode n'a pas encore été essayé sur RunPod.
+calcul sur RunPod Serverless, puis reprend la scène. RunPod n'appelle jamais votre PC. Le service est payant, et ce
+mode n'a pas encore été essayé sur RunPod.
+
+Après un calcul réussi ou une vidéo refusée, le lanceur efface le morceau du volume. **Après une panne, la vidéo,
+non floutée, y reste**, pour que la relance reprenne les étapes déjà faites ; elle y reste aussi si l'effacement
+échoue, ce que le journal signale. Pour l'enlever sans relancer, supprimez le dossier `captures/<morceau>/` avec un
+client S3 et la clé S3 du volume, ou supprimez le volume dans la console RunPod (les poids seront téléchargés à
+nouveau).
 
 1. Sur RunPod, créez un compte, puis un volume réseau de 20 Go dans un centre de données qui offre l'API S3.
 2. Créez une clé d'API et, à part, une clé S3.

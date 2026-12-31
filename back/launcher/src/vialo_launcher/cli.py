@@ -9,6 +9,7 @@ from vialo_api.db import open_database
 from vialo_api.settings import SettingsError, data_dir, load_env
 from vialo_api.storage import Storage
 
+from . import processes
 from .loop import Launcher
 from .runners import make_runner
 
@@ -42,7 +43,13 @@ def main(argv: list[str] | None = None) -> None:
     except SettingsError as error:
         sys.exit(str(error))
     launcher = Launcher(open_database(storage), storage, runner)
-    try:
-        launcher.run(args.interval, args.until_idle)
-    except KeyboardInterrupt:
-        print("Lanceur arrêté. Un calcul en cours continue et sera repris au prochain lancement.")
+    # Deux lanceurs sur la même file se saboteraient : deux calculs payants.
+    with processes.exclusive_lock(storage.root / "launcher.lock") as is_alone:
+        if not is_alone:
+            sys.exit("Un lanceur traite déjà ces données : arrêtez-le, ou laissez-le faire.")
+        try:
+            launcher.run(args.interval, args.until_idle)
+        except KeyboardInterrupt:
+            print(
+                "Lanceur arrêté. Un calcul en cours continue et sera repris au prochain lancement."
+            )

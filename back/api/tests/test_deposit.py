@@ -240,3 +240,43 @@ def test_a_failed_copy_gives_the_mission_back(tmp_path, monkeypatch, storage, se
         )
 
     assert mission_state(sessions, mission_id) == "free"
+
+
+@pytest.mark.parametrize("move", [True, False])
+def test_two_receptions_of_the_same_segment_at_once_keep_one(
+    tmp_path, monkeypatch, storage, sessions, move
+):
+    mission_id = states.create_trial_mission(sessions)
+    reservation_id = states.reserve_mission(sessions, mission_id)
+    first, second = (write_video(tmp_path / name) for name in ("a.mp4", "b.mp4"))
+    content = first.read_bytes()
+
+    def receive(source):
+        return reception.receive_capture(
+            sessions,
+            storage,
+            mission_id=mission_id,
+            reservation_id=reservation_id,
+            direction="out",
+            position=0,
+            segment_count=1,
+            source=source,
+            move=move,
+        )
+
+    check = reception.check_video
+
+    def the_other_one_arrives_meanwhile(video):
+        monkeypatch.setattr(reception, "check_video", check)
+        receive(second)
+        check(video)
+
+    monkeypatch.setattr(reception, "check_video", the_other_one_arrives_meanwhile)
+
+    with pytest.raises(states.StateError) as refused:
+        receive(first)
+
+    assert refused.value.code == "already_received"
+    assert len(list((storage.root / "captures").iterdir())) == 1
+    assert first.read_bytes() == content  # une vidéo déplacée est revenue
+    assert len(tasks(sessions)) == 1

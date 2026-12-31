@@ -4,7 +4,9 @@ info:
   version: "1"
   description: >
     Contrat entre back/api, l'application Android et front. Joignable sur le Wi-Fi local seulement :
-    une adresse hors du réseau local reçoit 403 (code: local_only).
+    une adresse hors du réseau local reçoit 403 (code: local_only). De même un en-tête Host qui n'est
+    ni une adresse IP locale, ni localhost, ni un nom local (sans point, en .local, .lan, .home,
+    .home.arpa, .internal, .localhost, ou le nom complet de la machine du serveur).
     Champs en snake_case, identifiants UUID générés par l'API, dates ISO 8601 en UTC.
 
 paths:
@@ -63,9 +65,21 @@ paths:
         L'envoi des vidéos et l'abandon n'en demandent pas : le jeton de réservation suffit.
       security:
         - session: []
+      parameters:
+        - name: X-Reservation-Key
+          in: header
+          required: false
+          description: >
+            Clé tirée au hasard par l'application, gardée avant la demande et envoyée avec elle. La
+            redonner, avec le même compte, sur la même mission encore réservée par elle, rend la même
+            réservation (même identifiant, même jeton) au lieu de mission_not_free : pour une réponse
+            perdue. La base n'en garde rien de plus. Sans clé, une seconde demande est refusée.
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{22,128}$" }
       responses:
         "201":
-          description: Mission réservée. Le jeton n'est donné qu'une fois.
+          description: >
+            Mission réservée. Le jeton n'est donné que dans cette réponse, et redonné seulement à la
+            même demande avec la même clé.
           content:
             application/json:
               schema:
@@ -82,6 +96,11 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409":
           description: "code: mission_not_free"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "code: bad_request (X-Reservation-Key mal formée). Rien n'a changé."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
