@@ -37,8 +37,9 @@ export class Street<Scene> {
   private hasLeftStart = false;
 
   /** `lengths` : la longueur de chaque morceau, dans l'ordre de la marche ; `back` est vide si le
-   * retour n'existe pas. `first` : la scène du premier morceau du sens `way`. `turns` : les tours
-   * complets filmés, en mètres depuis le départ de chaque sens. */
+   * retour n'existe pas. `first` : la scène du premier morceau du sens `way`, ou du dernier avec
+   * `isFromEnd`, qui ouvre la rue à la fin de la marche. `turns` : les tours complets filmés, en
+   * mètres depuis le départ de chaque sens. */
   constructor(
     lengths: Record<Way, number[]>,
     first: Scene,
@@ -46,13 +47,16 @@ export class Street<Scene> {
     drop: (scene: Scene) => void,
     way: Way = "out",
     turns: Record<Way, number[]> = { out: [], back: [] },
+    isFromEnd = false,
   ) {
     this.lengths = lengths;
     this.load = load;
     this.drop = drop;
     this.way = way;
-    this.chain = this.chainOf(way, first, 0);
+    this.chain = this.chainOf(way, first, isFromEnd ? lengths[way].length - 1 : 0);
     this.walker = new Walker(this.chain.length);
+    // Posé, et non demandé : sinon la marche glisserait depuis le départ.
+    if (isFromEnd) this.walker.current = this.walker.target = this.chain.length;
     this.turns = turns;
     this.walker.stops = turns[way];
   }

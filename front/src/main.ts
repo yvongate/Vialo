@@ -2,7 +2,15 @@ import { SparkRenderer as SplatRenderer, SplatMesh } from "@sparkjsdev/spark";
 import { MathUtils, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { FloorArrow, LOWER_VIEW } from "./arrow";
 import type { Neighbor, Way } from "./common/api.ts";
-import { cameFromMap, entryOf, mapUrl, neighborUrl, sourceOf } from "./common/pages.ts";
+import {
+  entryOf,
+  mapUrl,
+  neighborUrl,
+  noteCrossing,
+  openedFromMap,
+  sourceOf,
+  tabMemory,
+} from "./common/pages.ts";
 import { applyPreferences } from "./common/preferences.ts";
 import { TEXTS } from "./common/texts.ts";
 import { Route, turnsAlong } from "./route";
@@ -46,8 +54,11 @@ const missionId = source.kind === "mission" ? source.id : null;
 /** Le bout par lequel une flèche nous a fait entrer. */
 const entry = entryOf(location.search);
 
+const memory = tabMemory();
+
 function toMap(): void {
-  if (cameFromMap(document.referrer, location.origin) && history.length > 1) history.back();
+  const isBehind = openedFromMap(memory, document.referrer, location.origin, missionId);
+  if (isBehind && history.length > 1) history.back();
   // Venu d'une rue voisine : la carte prend la place de la visite, pour que le retour n'y ramène pas.
   else location[entry ? "replace" : "assign"](mapUrl(missionId, location.search));
 }
@@ -68,8 +79,10 @@ const screen = Screen(document.getElementById("ui")!, {
   onMap: embedded("packed-manifest") ? null : toMap,
   onRetry: () => location.reload(),
   // La rue voisine prend la place de celle-ci : le retour ferme toujours la visite.
-  onCross: ({ neighbor }) =>
-    location.replace(neighborUrl(neighbor.mission_id, neighbor.neighbor_end, location.search)),
+  onCross: ({ neighbor }) => {
+    noteCrossing(memory, document.referrer, location.origin, missionId, neighbor.mission_id);
+    location.replace(neighborUrl(neighbor.mission_id, neighbor.neighbor_end, location.search));
+  },
   onResume: () => resumeWalk(),
   canFullscreen: document.fullscreenEnabled && !("ReactNativeWebView" in window),
 });
@@ -127,15 +140,17 @@ async function start(): Promise<void> {
 
   // Entrer par B, c'est marcher vers A : le retour.
   const way: Way = entry === "B" && folders.back.length ? "back" : "out";
+  // Sans retour, entrer par B ouvre l'aller à sa fin.
+  const isFromEnd = entry === "B" && way === "out";
   const street = new Street(
     { out: routes.out.map((route) => route.length), back: routes.back.map((route) => route.length) },
-    await loadPiece(way, 0, screen.setLoading),
+    await loadPiece(way, isFromEnd ? folders[way].length - 1 : 0, screen.setLoading),
     loadPiece,
     (old) => old.dispose(),
     way,
     { out: turnsAlong(routes.out), back: turnsAlong(routes.back) },
+    isFromEnd,
   );
-  if (entry === "B" && way === "out") street.seek(1); // pas de retour : l'aller, depuis sa fin
   const { walker } = street;
   askNeighbors();
   let wasAtJunction = false;

@@ -151,3 +151,26 @@ test("le trait garde A à gauche : au retour, son début mène au bout de la mar
   await frames();
   assert.equal(walker.current, 24);
 });
+
+test("sans retour, entrer par B ouvre la fin de l'aller, sans glisser depuis A", async () => {
+  const loads: number[] = [];
+  const road = new Street<string>(
+    { out: [10, 10, 10], back: [] },
+    "out2",
+    (_way, index) => {
+      loads.push(index);
+      return new Promise<string>(() => {});
+    },
+    () => {},
+    "out",
+    { out: [], back: [] },
+    true,
+  );
+  assert.equal(road.walker.current, 30);
+  assert.equal(road.walker.target, 30);
+  assert.equal(road.chain.shown, 2);
+  assert.equal(road.walker.advance(0.1), false, "rien ne bouge");
+  assert.equal(road.follow(), null);
+  assert.deepEqual(road.junction, { end: "B", isBehind: false });
+  assert.deepEqual(loads, [], "le premier morceau n'est pas demandé");
+});

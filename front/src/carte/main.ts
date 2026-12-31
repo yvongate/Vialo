@@ -12,26 +12,29 @@ import "../../styles/base.css";
 import { fetchMissions, type Mission } from "../common/api.ts";
 import { type AppMessage, connectApp, type Host } from "../common/app.ts";
 import { el } from "../common/dom.ts";
-import { visitUrl } from "../common/pages.ts";
+import { tabMemory, takeCrossing, visitUrl } from "../common/pages.ts";
 import { applyPreferences } from "../common/preferences.ts";
 import { copyText, isShareable, shareUrl } from "../common/share.ts";
 import { TEXTS } from "../common/texts.ts";
 import "./carte.css";
+import { createFeed } from "./feed.ts";
 import { StreetMap } from "./map.ts";
 import { type Action, card, type Card, countStreets, isRefused, statusOf } from "./model.ts";
 
 const REFRESH_MS = 15_000; // une rue en calcul passe au vert toute seule
 const ANSWER_MS = 15_000; // au-delà, le bouton redevient utilisable
 
-let missions: Mission[] | null = null;
-let unreachable = false;
-let loading = false;
-let held: ReadonlySet<string> = new Set();
+const feed = createFeed(fetchMissions, render);
+/** Après une visite qui a passé un carrefour, la fiche ouverte devient celle de la rue atteinte. */
+function showReached(): void {
+  const reached = takeCrossing(tabMemory());
+  if (reached && location.hash) history.replaceState(history.state, "", `#${reached}`);
+}
+showReached();
 let selected: string | null = location.hash.slice(1) || null;
 let failure: { id: string; code: string } | null = null;
 let pending: { id: string; kind: "reserve" | "abandon" } | null = null;
 let pendingTimer = 0;
-let requests = 0;
 /** La fiche a ajouté une entrée à l'historique : la fermer revient en arrière. L'entrée le dit
  * elle-même, pour le retenir après une visite. */
 let pushed = history.state?.sheet === true;
@@ -64,6 +67,7 @@ function paint(name: string, model: unknown, build: () => Node | null): boolean 
 }
 
 function render(): void {
+  const { missions, unreachable, retrying, held } = feed;
   const list = missions ?? [];
   const current = list.find((mission) => mission.id === selected) ?? null;
   document.body.classList.toggle("has-sheet", current !== null);
@@ -89,14 +93,14 @@ function render(): void {
       : null,
   );
 
-  paint("empty", [blocked, noStreet, loading], () =>
+  paint("empty", [blocked, noStreet, retrying], () =>
     blocked
       ? EmptyState({
           title: noStreet ? texts.emptyTitle : texts.unreachableTitle,
           body: noStreet ? texts.emptyBody : texts.unreachableBody(location.host),
           action: texts.retry,
-          isLoading: loading,
-          onPress: load,
+          isLoading: retrying,
+          onPress: feed.retry,
         })
       : null,
   );
@@ -131,7 +135,7 @@ function renderSheet(mission: Mission | null, list: Mission[]): void {
     mission &&
     card(mission, {
       missions: list,
-      held,
+      held: feed.held,
       inApp: app !== null,
       canShare,
       failure: failure?.id === mission.id ? failure.code : null,
@@ -258,34 +262,19 @@ async function receive(message: AppMessage): Promise<void> {
     if (message.code === "session_required") return render();
     failure = { id: message.mission_id, code: message.code };
     select(message.mission_id);
-    await load();
+    await feed.load();
     return;
   }
-  const mine = new Set(message.mission_ids);
-  // Les états d'abord, la liste ensuite : une rue abandonnée ne passe pas par « prise ».
-  await load(false);
-  held = mine;
+  const before = feed.held;
+  if (!(await feed.announce(message.mission_ids))) return;
+  const mine = feed.held;
+  // Une réservation dont la réponse s'était perdue vient d'être retrouvée : l'échec est passé.
+  if (failure && mine.has(failure.id) && !before.has(failure.id)) failure = null;
   if (pending && mine.has(pending.id) === (pending.kind === "reserve")) {
     failure = null;
     settle();
   }
   render();
-}
-
-async function load(redraw = true): Promise<void> {
-  const request = ++requests;
-  loading = true;
-  if (redraw) render();
-  const answer = await fetchMissions().catch((error: unknown) => {
-    console.warn(error);
-    return null;
-  });
-  // Une demande plus récente est partie : sa réponse seule compte.
-  if (request !== requests) return;
-  missions = answer ?? missions;
-  unreachable = answer === null;
-  loading = false;
-  if (redraw) render();
 }
 
 function select(id: string): void {
@@ -317,24 +306,30 @@ addEventListener("popstate", () => {
   pushed = history.state?.sheet === true;
   sharing = history.state?.share === true;
   failure = null;
+  // Le retour referme aussi la confirmation, restée sinon au-dessus de la carte.
+  document.querySelector<HTMLDialogElement>("dialog[open]")?.close();
   render();
 });
 addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !document.querySelector("dialog[open]")) close();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) load();
+  if (!document.hidden) feed.load();
 });
 // Retour d'une visite, page gardée en mémoire : les rues ont pu changer entre-temps.
 addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
+  showReached();
+  selected = location.hash.slice(1) || null;
+  render();
   app?.send({ type: "ready" });
-  load();
+  feed.load();
 });
 setInterval(() => {
-  if (!document.hidden) load();
+  if (!document.hidden) feed.load();
 }, REFRESH_MS);
 
 region("streets").setAttribute("aria-label", texts.streetsList);
-load();
+render();
+feed.load();
 app?.send({ type: "ready" });

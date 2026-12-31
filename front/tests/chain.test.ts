@@ -127,3 +127,26 @@ test("une rue d'un seul morceau se visite comme avant", async () => {
   }
   assert.equal(chain.local(walker.current), 9);
 });
+
+test("un saut vers un morceau éloigné qui échoue se dit, tant que l'on ne bouge pas", async () => {
+  const { chain, walker, loads, frames, serve } = street();
+  chain.seek(walker, 25);
+  await frames();
+  loads[0].fail();
+  await null;
+
+  assert.equal(await frames(), "failed");
+  assert.equal(await frames(), "failed", "pas seulement une image");
+  assert.equal(chain.shown, 0);
+  assert.equal(walker.current, 9, "au bord de ce que l'on voit");
+
+  walker.step(-1);
+  assert.equal(await frames(), null);
+  assert.equal(await serve(), null, "la voisine, préparée en passant");
+
+  // Et le même saut se retente.
+  chain.seek(walker, 25);
+  assert.equal(await frames(), "loading");
+  assert.equal(await serve(), null);
+  assert.equal(chain.shown, 2);
+});

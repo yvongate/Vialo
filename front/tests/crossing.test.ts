@@ -3,7 +3,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { Neighbor } from "../src/common/api.ts";
-import { entryOf, mapUrl, neighborUrl, sourceOf } from "../src/common/pages.ts";
+import {
+  entryOf,
+  mapUrl,
+  neighborUrl,
+  noteCrossing,
+  openedFromMap,
+  sourceOf,
+  takeCrossing,
+} from "../src/common/pages.ts";
 import { TEXTS } from "../src/common/texts.ts";
 import { arrowsAt, sideOf } from "../src/visite/crossing.ts";
 import { failureOf, readNeighbors } from "../src/visite/load.ts";
@@ -105,4 +113,38 @@ test("les voisines sont demandées à l'API, et une panne se dit", async () => {
   assert.deepEqual(found, [neighbor("droite", "B", 90)]);
   const down = readNeighbors("m1", async () => new Response("", { status: 500 }));
   assert.equal(await down.then(() => "aucune", failureOf), "unreachable");
+});
+
+/** La mémoire d'un onglet. */
+function tab() {
+  const items = new Map<string, string>();
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  };
+}
+const ORIGIN = "http://pc:8000";
+const FROM_MAP = `${ORIGIN}/?lang=fr`;
+/** Après un carrefour, la page précédente est une visite. */
+const FROM_VISIT = `${ORIGIN}/visite/a`;
+
+test("après un carrefour, la carte retrouvée montre la rue atteinte, pas celle du départ", () => {
+  const memory = tab();
+  noteCrossing(memory, FROM_MAP, ORIGIN, "a", "b");
+  assert.equal(openedFromMap(memory, FROM_VISIT, ORIGIN, "b"), true, "le retour mène encore à la carte");
+
+  noteCrossing(memory, FROM_VISIT, ORIGIN, "b", "c");
+  assert.equal(openedFromMap(memory, FROM_VISIT, ORIGIN, "c"), true);
+
+  assert.equal(takeCrossing(memory), "c");
+  assert.equal(takeCrossing(memory), null, "une seule fois");
+});
+
+test("une visite ouverte sans la carte ne note rien", () => {
+  const memory = tab();
+  noteCrossing(memory, "", ORIGIN, "a", "b");
+  assert.equal(takeCrossing(memory), null);
+  assert.equal(openedFromMap(memory, FROM_VISIT, ORIGIN, "b"), false);
+  assert.equal(openedFromMap(null, FROM_MAP, ORIGIN, "b"), true, "sans mémoire, la page précédente");
 });

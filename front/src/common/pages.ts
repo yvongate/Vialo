@@ -35,6 +35,48 @@ export function cameFromMap(referrer: string, origin: string): boolean {
   return from.origin === origin && from.pathname === "/";
 }
 
+/** La mémoire de l'onglet, qui passe d'une page à l'autre. */
+export type TabMemory = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+/** La rue atteinte au dernier carrefour. */
+const CROSSED = "vialo.carrefour";
+
+export function tabMemory(): TabMemory | null {
+  try {
+    return sessionStorage;
+  } catch {
+    return null; // refusée par le navigateur
+  }
+}
+
+/** La carte est la page d'avant : la visite en vient, ou a remplacé, à un carrefour, une visite
+ * qui en venait. */
+export const openedFromMap = (
+  memory: TabMemory | null,
+  referrer: string,
+  origin: string,
+  missionId: string | null,
+) => cameFromMap(referrer, origin) || (missionId !== null && memory?.getItem(CROSSED) === missionId);
+
+/** Au carrefour, la carte restée derrière porte encore la fiche de la rue quittée : noter la rue
+ * atteinte, pour qu'elle la remplace. */
+export function noteCrossing(
+  memory: TabMemory | null,
+  referrer: string,
+  origin: string,
+  from: string | null,
+  to: string,
+): void {
+  if (openedFromMap(memory, referrer, origin, from)) memory?.setItem(CROSSED, to);
+}
+
+/** La rue atteinte depuis que la carte a été quittée, donnée une seule fois. */
+export function takeCrossing(memory: TabMemory | null): string | null {
+  const reached = memory?.getItem(CROSSED) ?? null;
+  memory?.removeItem(CROSSED);
+  return reached;
+}
+
 /** Ce que la page de visite doit montrer. `folder` : une scène de ce PC, pour le développement. */
 export type Source = { kind: "mission"; id: string } | { kind: "folder"; name: string };
 

@@ -21,6 +21,8 @@ export class Chain<Scene> {
   /** Le morceau où le visiteur veut aller et qui n'est pas là. */
   private awaited: number | null = null;
   private mustStop = false;
+  /** La place où l'on a été arrêté faute de morceau : le dire tant que l'on n'en bouge pas. */
+  private failedAt: number | null = null;
 
   constructor(
     lengths: number[],
@@ -67,7 +69,9 @@ export class Chain<Scene> {
       this.mustStop = false;
       walker.walking = 0;
       walker.current = walker.target = this.starts[this.shown] + this.local(walker.current);
+      this.failedAt = walker.target;
     }
+    if (this.failedAt !== walker.target) this.failedAt = null;
     const wanted = this.at(walker.current);
     this.awaited = null;
     if (wanted !== this.shown) {
@@ -86,7 +90,8 @@ export class Chain<Scene> {
     const isAtBrokenEdge =
       (this.broken === this.shown + 1 && local > length - STEP) ||
       (this.broken === this.shown - 1 && local < STEP);
-    return isAtBrokenEdge ? "failed" : null;
+    // Après un saut, le morceau qui manque n'est pas voisin : aucun bord ne le désigne.
+    return isAtBrokenEdge || this.failedAt !== null ? "failed" : null;
   }
 
   /** Le morceau d'une position ; une jointure appartient au morceau déjà montré. */
