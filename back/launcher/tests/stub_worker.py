@@ -26,8 +26,6 @@ def main() -> None:
     parser.add_argument("--quality")
     args = parser.parse_args(sys.argv[2:])
     (control / "pid").write_text(str(os.getpid()), encoding="utf-8")
-    with (control / "calls.jsonl").open("a", encoding="utf-8") as calls:
-        calls.write(json.dumps(sys.argv[2:]) + "\n")
 
     behaviour = (control / "behaviour").read_text(encoding="utf-8")
     capture_id = json.loads((args.input / "capture.json").read_text(encoding="utf-8"))["capture_id"]
@@ -36,6 +34,9 @@ def main() -> None:
     (frames / "stage.json").write_text("{}", encoding="utf-8")
     args.save_dir.mkdir(parents=True, exist_ok=True)
     (args.save_dir / "entrainement.pt").write_bytes(b"sauvegarde")
+    # En dernier : les essais attendent ce fichier, puis lisent l'étape.
+    with (control / "calls.jsonl").open("a", encoding="utf-8") as calls:
+        calls.write(json.dumps(sys.argv[2:]) + "\n")
     print(f"faux calcul : {behaviour}", flush=True)
 
     if behaviour == "wait":
