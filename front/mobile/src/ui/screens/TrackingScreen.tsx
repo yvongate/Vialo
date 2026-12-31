@@ -10,7 +10,7 @@ import type { Direction } from "../../logic/types.ts";
 import { Banner } from "../components/Banner.tsx";
 import { Button } from "../components/Button.tsx";
 import { Icon } from "../components/Icon.tsx";
-import { IconButton } from "../components/IconButton.tsx";
+import { Header } from "../components/Header.tsx";
 import { TRACE_OF } from "../components/MissionRow.tsx";
 import { Screen } from "../components/Screen.tsx";
 import { type Step, Steps } from "../components/Steps.tsx";
@@ -121,12 +121,7 @@ export function TrackingScreen({ missionId, onClose, onOpenMap, onFilm, onSignIn
           </>
         }
       >
-        <View style={styles.header}>
-          <IconButton name="back" label={t.back} color={colors.text} onPress={onClose} />
-          <Txt variant="subtitle" accessibilityRole="header" style={styles.name}>
-            {name}
-          </Txt>
-        </View>
+        <Header title={name} onBack={onClose} />
         <View style={[styles.art, { backgroundColor: background }]}>
           <Trace
             line={line}
@@ -204,7 +199,6 @@ function Tips() {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "center", gap: space[2] },
   name: { flex: 1 },
   art: { borderRadius: radius.card, padding: space[3] },
   figures: { flexDirection: "row", alignItems: "baseline", gap: space[1] },

@@ -15,11 +15,13 @@ import type { Direction } from "./logic/types.ts";
 import { createUploads } from "./logic/uploads.ts";
 import { stateStorage, videoFiles } from "./platform/files.ts";
 import { TabBar } from "./ui/components/TabBar.tsx";
+import { VMark } from "./ui/components/VMark.tsx";
 import { type Ui, UiContext } from "./ui/context.ts";
 import { AccountScreen } from "./ui/screens/AccountScreen.tsx";
 import { AddressScreen } from "./ui/screens/AddressScreen.tsx";
 import { CameraScreen } from "./ui/screens/CameraScreen.tsx";
 import { DeletionScreen } from "./ui/screens/DeletionScreen.tsx";
+import { IntroScreen } from "./ui/screens/IntroScreen.tsx";
 import { MapScreen } from "./ui/screens/MapScreen.tsx";
 import { MissionsScreen } from "./ui/screens/MissionsScreen.tsx";
 import { SignScreen } from "./ui/screens/SignScreen.tsx";
@@ -35,7 +37,17 @@ export function App() {
     [fonts.display]: require("../../fonts/BarlowSemiCondensed-Bold.ttf"),
   });
   // Sans les polices, l'application reste utilisable avec celle du téléphone.
-  return isLoaded || error ? <Root /> : null;
+  return isLoaded || error ? <Root /> : <Splash />;
+}
+
+/** Le temps de lire les polices, la suite de l'écran de démarrage : le V seul sur fond nuit. */
+function Splash() {
+  return (
+    <View style={styles.splash}>
+      <StatusBar barStyle="light-content" />
+      <VMark width={118} />
+    </View>
+  );
 }
 
 function Root() {
@@ -49,7 +61,10 @@ function Root() {
   const [uploads] = useState(() => createUploads({ store, api, uploader, files: videoFiles }));
   const [missions] = useState(() => createMissions(store, api, videoFiles, uploads));
   const [accounts] = useState(() => createAccounts(store, api, videoFiles, uploads));
-  const [route, setRoute] = useState<Route>(() => startRoute(store.get().server));
+  const [route, setRoute] = useState<Route>(() => {
+    const { server, seen } = store.get();
+    return startRoute(server, seen.intro);
+  });
   const [held, setHeld] = useState(() => store.get().held);
   const [isVisiting, setVisiting] = useState(false);
 
@@ -120,6 +135,14 @@ function Root() {
     setRoute(openOver(current.current, { name: "sign", mode, missionId }));
   const signToReserve = (missionId: string) => openSign("signup", missionId);
   const closeOver = useCallback(() => setRoute({ ...current.current, over: null }), []);
+  function leaveIntro() {
+    try {
+      store.markSeen("intro");
+    } catch {
+      // La présentation reviendra au prochain lancement.
+    }
+    setRoute(startRoute(store.get().server, true));
+  }
   const film = (missionId: string, direction: Direction) =>
     setRoute(openOver(current.current, { name: "camera", missionId, direction }));
   const isVisitShown = isVisiting && tab === "map" && !over;
@@ -160,6 +183,7 @@ function Root() {
         </View>
         {over && (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: ui.colors.bg }]}>
+            {over.name === "intro" && <IntroScreen onDone={leaveIntro} />}
             {over.name === "address" && <AddressScreen onDone={closeOver} />}
             {over.name === "sign" && (
               <SignScreen mode={over.mode} missionId={over.missionId} onClose={closeOver} />
@@ -187,4 +211,5 @@ function Root() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   hidden: { display: "none" },
+  splash: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: palettes.immersive.bg },
 });

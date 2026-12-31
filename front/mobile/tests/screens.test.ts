@@ -16,10 +16,10 @@ test("le retour ferme l'écran du dessus, puis revient à la carte, puis quitte"
   assert.equal(back(START, "http://pc:8000"), null);
 });
 
-test("premier lancement : l'adresse d'abord ; ensuite, la carte", () => {
-  assert.deepEqual(startRoute(null).over, { name: "address" });
-  assert.equal(back(startRoute(null), null), null);
-  assert.deepEqual(startRoute("http://pc:8000"), START);
+test("présentation passée : l'adresse d'abord ; ensuite, la carte", () => {
+  assert.deepEqual(startRoute(null, true).over, { name: "address" });
+  assert.equal(back(startRoute(null, true), null), null);
+  assert.deepEqual(startRoute("http://pc:8000", true), START);
 });
 
 test("la pastille compte les rues à filmer", () => {

@@ -42,6 +42,65 @@ const fr = {
   back: "Retour",
   close: "Fermer",
 
+  intro: {
+    skip: "Passer",
+    next: "Continuer",
+    start: "Commencer",
+    page: (number: number) => `Page ${number} sur 3`,
+    pages: [
+      {
+        title: "Votre quartier en 3D, rue par rue",
+        body: "Les traits orange attendent d’être filmés. Choisissez-en un, il vous est réservé.",
+      },
+      {
+        title: "Filmez-la en marchant, aller puis retour",
+        body: "Six minutes suffisent, même sans connexion. La vidéo part quand vous retrouvez votre Wi-Fi.",
+      },
+      {
+        title: "Elle se visite depuis la carte",
+        body: "La rue passe au vert. On y avance pas à pas, comme si l’on y était.",
+      },
+    ],
+  },
+
+  beforeTitle: "Avant de filmer",
+  gesturesTitle: "Quatre gestes pour une rue nette",
+  gestures: [
+    { title: "Le téléphone droit", body: "À hauteur des yeux, tenu à deux mains." },
+    { title: "Un pas tranquille", body: "Avancez sans courir et sans vous arrêter longtemps." },
+    { title: "Un côté, puis l’autre", body: "Le retour se filme sur l’autre trottoir." },
+    {
+      title: "Laissez passer les gens",
+      body: "Les visages ne sont pas floutés. Et gardez un œil sur la circulation.",
+    },
+  ],
+  understood: "J’ai compris",
+  accessTitle: "Deux accès pour filmer",
+  accessBody: "Android va vous poser deux questions. Voici à quoi elles servent.",
+  accessCamera: {
+    name: "La caméra",
+    body: "Pour filmer la rue. Rien n’est filmé en dehors d’un tournage.",
+    need: "Indispensable",
+  },
+  accessPlace: {
+    name: "La position",
+    body: "Pour compter les mètres pendant la marche, et noter où la vidéo commence.",
+    need: "Facultative",
+  },
+  accessNext: "Continuer",
+  freeRoom: "libres",
+  neededRoom: "nécessaires",
+  missingTitle: (mo: number) => `Il manque ${mo} Mo dans le téléphone`,
+  missingBody:
+    "La vidéo attend dans le téléphone jusqu’au retour sur le Wi-Fi. Libérez de la place avant de partir : la rue vous reste réservée.",
+  manageStorage: "Gérer le stockage",
+  checkAgain: "Vérifier à nouveau",
+  batteryTitle: (percent: number) => `Batterie à ${percent} %`,
+  batteryBody: (count: number) =>
+    `Il faut environ ${minutes(count)} de caméra pour cette rue. Si le téléphone s’éteint, il faudra la refilmer.`,
+  filmLater: "Filmer plus tard",
+  filmAnyway: "Filmer quand même",
+
   addressTitle: "Reliez le téléphone à votre serveur",
   addressBody:
     "Vialo tourne sur un ordinateur, chez vous. Mettez le téléphone sur le même Wi-Fi, puis saisissez l’adresse de cet ordinateur.",
@@ -321,6 +380,62 @@ const en: Texts = {
   toFilm: (count) => `${count} to film`,
   back: "Back",
   close: "Close",
+
+  intro: {
+    skip: "Skip",
+    next: "Continue",
+    start: "Get started",
+    page: (number) => `Page ${number} of 3`,
+    pages: [
+      {
+        title: "Your neighbourhood in 3D, street by street",
+        body: "Orange lines are waiting to be filmed. Pick one, it is reserved for you.",
+      },
+      {
+        title: "Film it on foot, there and back",
+        body: "Six minutes are enough, even offline. The video leaves when you are back on your Wi-Fi.",
+      },
+      {
+        title: "Visit it from the map",
+        body: "The street turns green. You walk through it step by step, as if you were there.",
+      },
+    ],
+  },
+
+  beforeTitle: "Before filming",
+  gesturesTitle: "Four habits for a sharp street",
+  gestures: [
+    { title: "Phone upright", body: "At eye level, held with both hands." },
+    { title: "An easy pace", body: "Walk without running and without long stops." },
+    { title: "One side, then the other", body: "The way back is filmed on the other pavement." },
+    { title: "Let people pass", body: "Faces are not blurred. And keep an eye on the traffic." },
+  ],
+  understood: "Got it",
+  accessTitle: "Two permissions to film",
+  accessBody: "Android is going to ask you two questions. Here is what they are for.",
+  accessCamera: {
+    name: "The camera",
+    body: "To film the street. Nothing is filmed outside a shoot.",
+    need: "Required",
+  },
+  accessPlace: {
+    name: "Your location",
+    body: "To count the metres while you walk, and to note where the video starts.",
+    need: "Optional",
+  },
+  accessNext: "Continue",
+  freeRoom: "free",
+  neededRoom: "needed",
+  missingTitle: (mo) => `The phone is ${mo} MB short`,
+  missingBody:
+    "The video waits on the phone until you are back on the Wi-Fi. Free some room before leaving: the street stays reserved for you.",
+  manageStorage: "Manage storage",
+  checkAgain: "Check again",
+  batteryTitle: (percent) => `Battery at ${percent}%`,
+  batteryBody: (count) =>
+    `This street needs about ${count} ${count > 1 ? "minutes" : "minute"} of camera. If the phone switches off, you will have to film it again.`,
+  filmLater: "Film later",
+  filmAnyway: "Film anyway",
 
   addressTitle: "Link the phone to your server",
   addressBody:

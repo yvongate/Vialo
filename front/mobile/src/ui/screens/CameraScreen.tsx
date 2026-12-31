@@ -1,8 +1,8 @@
 /** La caméra : filmer l'aller puis le retour d'une rue réservée, sans le serveur (E02-REQ-04 à 07,
  * E05-REQ-07), avec un tour sur soi au départ et à l'arrivée (E05-REQ-11) et la limite de durée
- * annoncée (E05-REQ-12). */
+ * annoncée (E05-REQ-12). Avant chaque prise, `BeforeFilming` décide si elle peut s'ouvrir. */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Linking, PermissionsAndroid, StatusBar, StyleSheet, View } from "react-native";
+import { AppState, Linking, PermissionsAndroid, StyleSheet, View } from "react-native";
 
 import { type CameraHandle, CameraView, getCapabilities, splitter } from "../../../modules/vialo-camera/index.ts";
 import { type Capabilities, createFilming, type Filming, type Metering } from "../../logic/filming.ts";
@@ -15,6 +15,7 @@ import { CrossingArt } from "../components/CrossingArt.tsx";
 import { EmptyState } from "../components/EmptyState.tsx";
 import { Icon } from "../components/Icon.tsx";
 import { IconButton } from "../components/IconButton.tsx";
+import { LightStatusBar } from "../components/LightStatusBar.tsx";
 import { Plate } from "../components/Plate.tsx";
 import { RecordButton } from "../components/RecordButton.tsx";
 import { Screen } from "../components/Screen.tsx";
@@ -23,6 +24,7 @@ import { TurnRing } from "../components/TurnRing.tsx";
 import { Txt } from "../components/Txt.tsx";
 import { useStored, useUi } from "../context.ts";
 import { palettes, radius, space } from "../theme.ts";
+import { BeforeFilming } from "./BeforeFilming.tsx";
 
 const dark = palettes.immersive;
 
@@ -34,10 +36,26 @@ export interface CameraScreenProps {
 }
 
 export function CameraScreen({ missionId, direction, onClose }: CameraScreenProps) {
+  const { uploads } = useUi();
   const mission = useStored().held.find((held) => held.missionId === missionId);
   // Une nouvelle session après un échec ou pour l'autre sens : la caméra repart de zéro.
   const [take, setTake] = useState({ direction, attempt: 0 });
+  /** La prise pour laquelle les vérifications sont passées. */
+  const [cleared, setCleared] = useState(-1);
+  // L'ancienne vidéo ne part pas pendant qu'on la refait, dès les écrans d'avant.
+  useEffect(() => uploads.hold(missionId), [uploads, missionId]);
   if (!mission) return null;
+  if (cleared !== take.attempt) {
+    return (
+      <BeforeFilming
+        key={take.attempt}
+        mission={mission}
+        direction={take.direction}
+        onPass={() => setCleared(take.attempt)}
+        onClose={onClose}
+      />
+    );
+  }
   return (
     <Shooting
       key={take.attempt}
@@ -74,7 +92,7 @@ interface ShootingProps {
 }
 
 function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
-  const { t, store, uploads, insets, onBack } = useUi();
+  const { t, store, insets, onBack } = useUi();
   const text = t.take[direction];
   const onRestart = () => onTake(direction);
   /** La vidéo arrêtée à la limite est gardée : la personne l'a vu. */
@@ -87,9 +105,6 @@ function Shooting({ mission, direction, onClose, onTake }: ShootingProps) {
   const permission = useCameraPermission();
   // La position se demande après la caméra ; refusée, on filme quand même.
   const place = usePlace(permission === "granted", (fix) => session.located(fix));
-
-  // L'ancienne vidéo ne part pas pendant qu'on la refait.
-  useEffect(() => uploads.hold(mission.missionId), [uploads, mission.missionId]);
 
   const session = useMemo(
     () =>
@@ -321,12 +336,6 @@ function Timer({ startedAt }: { startedAt: number }) {
       </Txt>
     </View>
   );
-}
-
-/** La barre du téléphone, sur les écrans clairs qui suivent la caméra. */
-function LightStatusBar() {
-  const { scheme } = useUi();
-  return <StatusBar barStyle={scheme === "dark" ? "light-content" : "dark-content"} />;
 }
 
 type SavedFilming = Extract<Filming, { phase: "saved" }>;

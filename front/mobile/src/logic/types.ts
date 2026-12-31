@@ -75,6 +75,13 @@ export interface Session {
   token: string;
 }
 
+/** Ce qui ne se montre qu'une fois (E08-REQ-02 à 04). */
+export interface Seen {
+  intro: boolean;
+  gestures: boolean;
+  access: boolean;
+}
+
 export interface State {
   version: 1;
   /** `http://hôte:port`, ou `null` tant que la personne ne l'a pas saisie. */
@@ -82,4 +89,5 @@ export interface State {
   held: HeldMission[];
   sent: SentMission[];
   session: Session | null;
+  seen: Seen;
 }

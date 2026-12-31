@@ -1,12 +1,16 @@
 package expo.modules.vialocamera
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.net.Uri
+import android.os.BatteryManager
+import android.provider.Settings
 import android.util.Range
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
@@ -35,6 +39,18 @@ class VialoCameraModule : Module() {
       capabilities(appContext.reactContext ?: throw Exceptions.ReactContextLost())
     }
 
+    // Regardées avant d'ouvrir la caméra.
+    AsyncFunction("getResources") {
+      phoneState(appContext.reactContext ?: throw Exceptions.ReactContextLost())
+    }
+
+    AsyncFunction("openStorageSettings") {
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      context.startActivity(
+        Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }
+
     // Hors du fil principal : la découpe d'une longue vidéo prend du temps.
     AsyncFunction("keyframes") { videoUri: String ->
       VideoSplitter.keyframes(file(videoUri))
@@ -60,6 +76,19 @@ class VialoCameraModule : Module() {
   }
 
   private fun file(uri: String) = File(requireNotNull(Uri.parse(uri).path))
+
+  /** La place libre là où vont les vidéos, et la batterie. */
+  private fun phoneState(context: Context): Map<String, Any?> {
+    // Sans récepteur, Android rend le dernier état connu de la batterie.
+    val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    return mapOf(
+      "freeBytes" to context.filesDir.usableSpace.toDouble(),
+      "batteryPercent" to (if (level >= 0 && scale > 0) level * 100 / scale else null),
+      "isCharging" to ((battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
+    )
+  }
 
   /** Ce que la première caméra arrière permet, et la présence d'un gyroscope. */
   private fun capabilities(context: Context): Map<String, Any?> {

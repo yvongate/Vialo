@@ -141,7 +141,10 @@ Un calcul en panne se relance avec `vialo-launcher retry <morceau>`, sans renvoy
 ### L'application Android
 
 L'application est dans [`front/mobile`](front/mobile) (Expo, React Native), avec deux modules Kotlin : le tournage
-(CameraX), l'envoi et les bords de l'écran. Elle garde l'adresse du serveur, affiche sa carte, réserve une rue et
+(CameraX), l'envoi et les bords de l'écran. Au premier lancement, trois pages présentent Vialo ; au premier
+tournage, elle montre les bons gestes et dit à quoi servent la caméra et la position. Avant d'ouvrir la caméra, elle
+vérifie la place libre (environ 760 Mo pour 180 m aller et retour, à mesurer sur un téléphone) et prévient si la
+batterie est faible. Elle garde l'adresse du serveur, affiche sa carte, réserve une rue et
 la filme sans réseau : l'aller, puis le retour sur l'autre côté, 30 minutes au plus chacun, avec un tour sur soi
 au départ et à l'arrivée. Pendant la marche, elle affiche la distance parcourue d'après le GPS, et la cache si la
 position manque ou reste floue. Rien ne part avant la fin du retour. À la fin de chaque sens,

@@ -1,5 +1,5 @@
 /** Ce que l'application garde d'un lancement à l'autre : un seul fichier JSON. */
-import type { Direction, HeldMission, Recording, SentMission, Session, State } from "./types.ts";
+import type { Direction, HeldMission, Recording, Seen, SentMission, Session, State } from "./types.ts";
 
 export interface StateStorage {
   /** Contenus à essayer, du meilleur au dernier recours. */
@@ -13,6 +13,7 @@ export interface Store {
   subscribe(listener: () => void): () => void;
   find(missionId: string): HeldMission | undefined;
   setServer(server: string): void;
+  markSeen(what: keyof Seen): void;
   /** `null` : déconnecté. */
   setSession(session: Session | null): void;
   /** Garde une réservation ; l'ancien essai de la rue disparaît de la liste. */
@@ -30,7 +31,14 @@ export interface Store {
   setTake(missionId: string, direction: Direction, recordings: Recording[]): Recording[];
 }
 
-const EMPTY: State = { version: 1, server: null, held: [], sent: [], session: null };
+/** Un fichier écrit avant la présentation n'a pas ce champ : rien n'a été vu. */
+const seenIn = (value: Partial<Seen> | undefined): Seen => ({
+  intro: value?.intro === true,
+  gestures: value?.gestures === true,
+  access: value?.access === true,
+});
+
+const EMPTY: State = { version: 1, server: null, held: [], sent: [], session: null, seen: seenIn(undefined) };
 
 /** La session du serveur actuel. Après un changement d'adresse, le jeton de l'ancien serveur n'est
  * pas envoyé au nouveau ; il resservira si l'ancienne adresse revient. */
@@ -54,7 +62,7 @@ function parse(content: string): State | null {
     // `sent` manque dans un fichier écrit avant l'envoi, `session` avant les comptes.
     const sent = Array.isArray(value.sent) ? value.sent : [];
     const session = isSession(value.session) ? value.session : null;
-    return { version: 1, server, held: value.held, sent, session };
+    return { version: 1, server, held: value.held, sent, session, seen: seenIn(value.seen) };
   } catch {
     return null;
   }
@@ -83,6 +91,7 @@ export function createStore(storage: StateStorage): Store {
       };
     },
     setServer: (server) => set({ ...state, server }),
+    markSeen: (what) => set({ ...state, seen: { ...state.seen, [what]: true } }),
     setSession: (session) => set({ ...state, session }),
     erase(pseudo) {
       const held = state.held.filter((mission) => !belongsTo(mission, pseudo));

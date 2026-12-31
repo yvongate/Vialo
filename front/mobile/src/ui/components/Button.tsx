@@ -2,16 +2,16 @@
 import { ActivityIndicator, Pressable, StyleSheet } from "react-native";
 
 import { useUi } from "../context.ts";
-import { type Colors, radius, size, space } from "../theme.ts";
+import { type Colors, palettes, radius, size, space } from "../theme.ts";
 import { useFocusRing } from "./focus.ts";
 import { Icon, type IconName } from "./Icon.tsx";
 import { Txt } from "./Txt.tsx";
 
 export interface ButtonProps {
   label: string;
-  /** `film` orange, `primary` encre, `second` contour ; `ghost`, `danger` et `link` (souligné)
-   * sans fond. */
-  variant?: "film" | "primary" | "second" | "ghost" | "danger" | "link";
+  /** `film` orange, `visit` vert, `primary` encre, `second` contour ; `ghost`, `danger` et `link`
+   * (souligné) sans fond ; `float` : petit, posé sur une image. */
+  variant?: "film" | "visit" | "primary" | "second" | "ghost" | "danger" | "link" | "float";
   icon?: IconName;
   isLoading?: boolean;
   isDisabled?: boolean;
@@ -26,11 +26,13 @@ export function Button({ label, variant = "primary", icon, isLoading, isDisabled
   const { ring, ...focus } = useFocusRing();
   const [fill, ink, edge] = {
     film: [colors.accent, colors.accentText, colors.accent],
+    visit: [colors.successFill, palettes.light.bg, colors.successFill],
     primary: [colors.primary, colors.primaryText, colors.primary],
     second: ["transparent", colors.text, colors.border],
     ghost: ["transparent", colors.text, "transparent"],
     danger: ["transparent", colors.danger, "transparent"],
     link: ["transparent", colors.text, "transparent"],
+    float: [colors.surfaceFloat, colors.text, colors.surfaceFloat],
   }[variant];
 
   return (
@@ -44,6 +46,7 @@ export function Button({ label, variant = "primary", icon, isLoading, isDisabled
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: fill, borderColor: edge },
+        variant === "float" && styles.float,
         pressed && styles.pressed,
         isDisabled && styles.disabled,
         ring,
@@ -69,6 +72,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  float: { minHeight: size.touch, boxShadow: "0 2px 14px rgba(19, 35, 28, 0.14)" },
   pressed: { transform: [{ scale: 0.98 }] },
   disabled: { opacity: 0.5 },
   link: { textDecorationLine: "underline" },

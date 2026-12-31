@@ -6,6 +6,7 @@ export type Tab = "map" | "missions" | "account";
 export type SignMode = "signup" | "signin";
 
 export type Over =
+  | { name: "intro" }
   | { name: "address" }
   /** Créer un compte ou se connecter ; avec une rue, la réserver ensuite. */
   | { name: "sign"; mode: SignMode; missionId: string | null }
@@ -24,13 +25,19 @@ export const showTab = (tab: Tab): Route => ({ tab, over: null });
 
 export const openOver = (route: Route, over: Over): Route => ({ ...route, over });
 
-/** Au premier lancement, la personne saisit d'abord l'adresse du serveur. */
-export const startRoute = (server: string | null): Route =>
-  server ? START : openOver(START, { name: "address" });
+/** Au premier lancement, la présentation puis l'adresse du serveur (E08-REQ-02) ; ensuite, la
+ * carte. */
+export const startRoute = (server: string | null, hasSeenIntro: boolean): Route => {
+  if (!hasSeenIntro) return openOver(START, { name: "intro" });
+  return server ? START : openOver(START, { name: "address" });
+};
 
 /** Le retour d'Android ; `null` : quitter l'application. */
 export function back(route: Route, server: string | null): Route | null {
-  // Sans adresse, il n'y a rien derrière l'écran de l'adresse.
-  if (route.over) return route.over.name === "address" && !server ? null : { ...route, over: null };
+  // Sans adresse, il n'y a rien derrière la présentation ni derrière l'écran de l'adresse.
+  if (route.over) {
+    const isFirst = !server && (route.over.name === "intro" || route.over.name === "address");
+    return isFirst ? null : { ...route, over: null };
+  }
   return route.tab === "map" ? null : START;
 }

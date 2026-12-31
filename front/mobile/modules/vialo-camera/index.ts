@@ -10,6 +10,7 @@ import type {
   Metering,
   SplitterPort,
 } from "../../src/logic/filming.ts";
+import type { Resources } from "../../src/logic/preparation.ts";
 
 export type CameraHandle = CameraPort;
 
@@ -28,12 +29,26 @@ export interface CameraViewProps extends ViewProps {
 /** L'aperçu de la caméra arrière ; `record` et `stop` passent par sa référence. */
 export const CameraView = requireNativeView<CameraViewProps>("VialoCamera");
 
-type CameraModule = SplitterPort & { getCapabilities(): Promise<Capabilities> };
+type CameraModule = SplitterPort & {
+  getCapabilities(): Promise<Capabilities>;
+  getResources(): Promise<Resources>;
+  openStorageSettings(): Promise<void>;
+};
 
 const native = () => requireNativeModule<CameraModule>("VialoCamera");
 
 export async function getCapabilities(): Promise<Capabilities> {
   return native().getCapabilities();
+}
+
+/** La place libre et la batterie. */
+export async function getResources(): Promise<Resources> {
+  return native().getResources();
+}
+
+/** La page du stockage, dans les réglages du téléphone. */
+export async function openStorageSettings(): Promise<void> {
+  return native().openStorageSettings();
 }
 
 /** La découpe d'une longue vidéo, sans réencodage. */

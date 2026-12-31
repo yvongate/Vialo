@@ -24,6 +24,10 @@ const light = {
   record: "#ff4b3e",
   focus: "#1b66d1",
   scrim: "rgba(19, 35, 28, 0.6)",
+  mapGround: "#e9eeea",
+  mapBuilding: "#dae2dd",
+  mapRoad: "#fbfcfb",
+  mapGreen: "#cfe3d3",
   /** L'action principale : encre sur fond clair, blanc sur fond sombre. */
   primary: "#13231c",
   primaryText: "#ffffff",
@@ -49,6 +53,10 @@ const dark: Colors = {
   successSoft: "#143a29",
   successText: "#8fe8bc",
   scrim: "rgba(0, 0, 0, 0.6)",
+  mapGround: "#13231c",
+  mapBuilding: "#1d2e26",
+  mapRoad: "#2a3d34",
+  mapGreen: "#173529",
   primary: "#ffffff",
   primaryText: "#13231c",
 };
