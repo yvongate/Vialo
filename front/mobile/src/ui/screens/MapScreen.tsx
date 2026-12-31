@@ -43,6 +43,12 @@ export function MapScreen({
   const { server, held } = useStored();
   const [load, setLoad] = useState<Load>("checking");
   const [attempt, setAttempt] = useState(0);
+  // La page reçoit la langue et le thème dans son adresse : elle se recharge pour les suivre
+  // quand on la voit, jamais pendant une visite.
+  const [look, setLook] = useState({ lang, scheme });
+  if (isActive && !isVisiting && (look.lang !== lang || look.scheme !== scheme)) {
+    setLook({ lang, scheme });
+  }
   const web = useRef<Web>(null);
   const canGoBack = useRef(false);
   const openMissions = useRef(onOpenMissions);
@@ -139,14 +145,17 @@ export function MapScreen({
     );
   }
 
+  const url = pageUrl(server, look.lang, look.scheme);
   // La visite est sombre dans les deux thèmes, et ses commandes restent au-dessus du bas.
   const visit = isVisiting && { backgroundColor: palettes.dark.bg, paddingBottom: insets.bottom };
 
   return (
     <View style={[frame, visit]}>
       <Web
+        // Une page neuve : le retour ne doit pas revenir à celle de l'ancienne langue.
+        key={url}
         ref={web}
-        source={{ uri: pageUrl(server, lang, scheme) }}
+        source={{ uri: url }}
         // Toute autre adresse (les crédits de la carte) s'ouvre dans le navigateur.
         originWhitelist={[server]}
         onMessage={({ nativeEvent }) => {

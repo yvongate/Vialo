@@ -1,4 +1,5 @@
 /** Ce que l'application garde d'un lancement à l'autre : un seul fichier JSON. */
+import { type Preferences, readPreferences } from "./preferences.ts";
 import type { Direction, HeldMission, Recording, Seen, SentMission, Session, State } from "./types.ts";
 
 export interface StateStorage {
@@ -14,6 +15,8 @@ export interface Store {
   find(missionId: string): HeldMission | undefined;
   setServer(server: string): void;
   markSeen(what: keyof Seen): void;
+  /** La langue et le thème choisis dans les réglages. */
+  setPreferences(change: Partial<Preferences>): void;
   /** `null` : déconnecté. */
   setSession(session: Session | null): void;
   /** Garde une réservation ; l'ancien essai de la rue disparaît de la liste. */
@@ -38,7 +41,15 @@ const seenIn = (value: Partial<Seen> | undefined): Seen => ({
   access: value?.access === true,
 });
 
-const EMPTY: State = { version: 1, server: null, held: [], sent: [], session: null, seen: seenIn(undefined) };
+const EMPTY: State = {
+  version: 1,
+  server: null,
+  held: [],
+  sent: [],
+  session: null,
+  seen: seenIn(undefined),
+  prefs: readPreferences(undefined),
+};
 
 /** La session du serveur actuel. Après un changement d'adresse, le jeton de l'ancien serveur n'est
  * pas envoyé au nouveau ; il resservira si l'ancienne adresse revient. */
@@ -62,7 +73,8 @@ function parse(content: string): State | null {
     // `sent` manque dans un fichier écrit avant l'envoi, `session` avant les comptes.
     const sent = Array.isArray(value.sent) ? value.sent : [];
     const session = isSession(value.session) ? value.session : null;
-    return { version: 1, server, held: value.held, sent, session, seen: seenIn(value.seen) };
+    const [seen, prefs] = [seenIn(value.seen), readPreferences(value.prefs)];
+    return { version: 1, server, held: value.held, sent, session, seen, prefs };
   } catch {
     return null;
   }
@@ -93,6 +105,7 @@ export function createStore(storage: StateStorage): Store {
     setServer: (server) => set({ ...state, server }),
     markSeen: (what) => set({ ...state, seen: { ...state.seen, [what]: true } }),
     setSession: (session) => set({ ...state, session }),
+    setPreferences: (change) => set({ ...state, prefs: { ...state.prefs, ...change } }),
     erase(pseudo) {
       const held = state.held.filter((mission) => !belongsTo(mission, pseudo));
       const sent = state.sent.filter((mission) => !belongsTo(mission, pseudo));

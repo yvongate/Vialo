@@ -1,10 +1,13 @@
 /** Tous les textes de l'application, en français et en anglais. Les noms de rues ne sont pas
  * traduits. La carte a les siens dans `front/src/common/texts.ts`. */
 
+import type { CreditName } from "../logic/credits.ts";
+import type { Lang, Theme } from "../logic/preferences.ts";
 import type { TrackState } from "../logic/tracking.ts";
 import type { Direction } from "../logic/types.ts";
 
-export type Lang = "fr" | "en";
+/** Chaque langue se nomme dans la sienne. */
+export const LANG_NAMES: Record<Lang, string> = { fr: "Français", en: "English" };
 
 /** Un texte par état d'une rue filmée ; les nombres sont des mégaoctets. */
 type PerState = Record<TrackState, (sent: number, total: number) => string>;
@@ -21,10 +24,6 @@ interface TakeTexts {
   tooShortBody: string;
   limitBody: string;
 }
-
-/** Une autre langue que l'anglais donne le français (E08-REQ-08). */
-export const chooseLang = (locale: string): Lang =>
-  locale.toLowerCase().startsWith("en") ? "en" : "fr";
 
 const KINDS: Record<string, string> = { Rue: "la rue", Avenue: "l’avenue", Boulevard: "le boulevard" };
 
@@ -286,8 +285,6 @@ const fr = {
   seeMissions: "Voir Mes missions",
 
   accountTitle: "Compte",
-  accountServer: "Serveur",
-  accountChange: "Changer l’adresse",
   accountOut:
     "Un pseudo signe les rues que vous filmez. Il en faut un pour réserver ; visiter reste ouvert à tout le monde.",
 
@@ -371,6 +368,64 @@ const fr = {
   deleteFailed: "Rien n’est effacé du téléphone. Réessayez dans un instant.",
   deleteSignedOutTitle: "Votre session est fermée",
   deleteSignedOut: "Rien n’est effacé du téléphone. Reconnectez-vous, puis recommencez.",
+
+  settingsTitle: "Réglages",
+  settingsSummary: "Serveur, langue, apparence",
+  settingsApp: "L’application",
+  settingsHelp: "Aide",
+  language: "Langue",
+  appearance: "Apparence",
+  goodHabits: "Bien filmer",
+  seeIntro: "Revoir la présentation",
+  aboutVialo: "À propos de Vialo",
+  likePhone: "Comme le téléphone",
+  languageNote: "Les noms de rues restent tels quels.",
+  themeNames: { light: "Clair", dark: "Sombre" } as Record<Theme, string>,
+  themeHints: {
+    phone: "Clair le jour, sombre le soir si Android le fait",
+    light: "Le plus lisible en plein soleil",
+    dark: "Pour la maison et le soir",
+  },
+  themeNote: "La caméra et la visite restent sombres dans tous les cas.",
+  aboutTitle: "À propos",
+  version: (number: string) => `Version ${number}`,
+  privateTitle: "Vos rues restent chez vous",
+  privateBody:
+    "Les visages et les plaques ne sont pas floutés : les scènes ne s’ouvrent que sur le Wi-Fi du serveur.",
+  builtOn: "Vialo s’appuie sur",
+  creditRoles: {
+    "LingBot-Map": "positions de la caméra",
+    "Depth Pro 2": "distances",
+    gsplat: "scène 3D",
+    Spark: "affichage de la scène",
+    "three.js": "3D sur le web",
+    OpenStreetMap: "rues et carte",
+    Barlow: "caractères",
+    "MapLibre GL JS": "dessin de la carte",
+    OpenFreeMap: "fond de carte",
+    OpenMapTiles: "schéma des tuiles",
+    Expo: "application",
+    "React Native": "écrans natifs",
+    React: "écrans natifs",
+    "react-native-webview": "page de la carte",
+    "expo-location": "position GPS",
+    "tus-android-client": "envoi avec reprise",
+    "tus-java-client": "envoi avec reprise",
+    CameraX: "caméra",
+    FastAPI: "serveur",
+    tuspyserver: "réception des envois",
+    Uvicorn: "serveur web",
+    Pydantic: "vérification des données",
+    SQLAlchemy: "base de données",
+    Alembic: "migrations de la base",
+    Pillow: "photo d’une rue",
+    "argon2-cffi": "mots de passe",
+    Boto3: "fichiers du calcul",
+    "runpod-python": "calcul loué",
+  } as Record<CreditName, string>,
+  researchOnly: "recherche seulement",
+  freeService: "service libre",
+  seeCode: "Voir le code sur GitHub",
 };
 
 export type Texts = typeof fr;
@@ -619,8 +674,6 @@ const en: Texts = {
   seeMissions: "See My missions",
 
   accountTitle: "Account",
-  accountServer: "Server",
-  accountChange: "Change the address",
   accountOut:
     "A username signs the streets you film. You need one to reserve; visiting stays open to everyone.",
 
@@ -700,6 +753,63 @@ const en: Texts = {
   deleteFailed: "Nothing is deleted from the phone. Try again in a moment.",
   deleteSignedOutTitle: "Your session is closed",
   deleteSignedOut: "Nothing is deleted from the phone. Sign in again, then start over.",
+
+  settingsTitle: "Settings",
+  settingsSummary: "Server, language, appearance",
+  settingsApp: "The app",
+  settingsHelp: "Help",
+  language: "Language",
+  appearance: "Appearance",
+  goodHabits: "Filming well",
+  seeIntro: "Watch the introduction again",
+  aboutVialo: "About Vialo",
+  likePhone: "Same as the phone",
+  languageNote: "Street names stay as they are.",
+  themeNames: { light: "Light", dark: "Dark" },
+  themeHints: {
+    phone: "Light by day, dark at night if Android does",
+    light: "Easiest to read in full sun",
+    dark: "For indoors and evenings",
+  },
+  themeNote: "The camera and the visit are always dark.",
+  aboutTitle: "About",
+  version: (number) => `Version ${number}`,
+  privateTitle: "Your streets stay at home",
+  privateBody: "Faces and number plates are not blurred: the scenes only open on the server’s Wi-Fi.",
+  builtOn: "Vialo is built on",
+  creditRoles: {
+    "LingBot-Map": "camera positions",
+    "Depth Pro 2": "distances",
+    gsplat: "3D scene",
+    Spark: "scene display",
+    "three.js": "3D on the web",
+    OpenStreetMap: "streets and map",
+    Barlow: "typeface",
+    "MapLibre GL JS": "map drawing",
+    OpenFreeMap: "map background",
+    OpenMapTiles: "tile schema",
+    Expo: "app",
+    "React Native": "native screens",
+    React: "native screens",
+    "react-native-webview": "map page",
+    "expo-location": "GPS position",
+    "tus-android-client": "resumable upload",
+    "tus-java-client": "resumable upload",
+    CameraX: "camera",
+    FastAPI: "server",
+    tuspyserver: "receives uploads",
+    Uvicorn: "web server",
+    Pydantic: "data checks",
+    SQLAlchemy: "database",
+    Alembic: "database migrations",
+    Pillow: "street photo",
+    "argon2-cffi": "passwords",
+    Boto3: "computation files",
+    "runpod-python": "rented computation",
+  },
+  researchOnly: "research only",
+  freeService: "free service",
+  seeCode: "See the code on GitHub",
 };
 
 export const TEXTS: Record<Lang, Texts> = { fr, en };

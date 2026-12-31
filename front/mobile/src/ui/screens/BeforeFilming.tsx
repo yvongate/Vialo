@@ -98,12 +98,19 @@ export function BeforeFilming({ mission, direction, onPass, onClose }: BeforeFil
   return <View style={styles.night} />;
 }
 
-function Gestures({ onDone, onClose }: { onDone: () => void; onClose: () => void }) {
+interface GesturesProps {
+  /** « Avant de filmer » ; les réglages montrent les mêmes gestes sous « Bien filmer ». */
+  title?: string;
+  onDone: () => void;
+  onClose: () => void;
+}
+
+export function Gestures({ title, onDone, onClose }: GesturesProps) {
   const { t } = useUi();
   return (
     <Screen footer={<Button label={t.understood} onPress={onDone} />}>
       <LightStatusBar />
-      <Header title={t.beforeTitle} onBack={onClose} />
+      <Header title={title ?? t.beforeTitle} onBack={onClose} />
       <Txt variant="title" textBreakStrategy="balanced" accessibilityRole="header">
         {t.gesturesTitle}
       </Txt>

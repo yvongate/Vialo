@@ -1,12 +1,12 @@
-/** L'onglet Compte (E06) : son pseudo et ses rues, ou de quoi se connecter ; et le serveur. */
+/** L'onglet Compte (E06) : son pseudo et ses rues, ou de quoi se connecter ; et les réglages. */
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 
-import { hostOf } from "../../logic/address.ts";
 import type { Street } from "../../logic/api.ts";
 import type { SignMode } from "../../logic/navigation.ts";
 import { sessionOf } from "../../logic/store.ts";
 import { Button } from "../components/Button.tsx";
+import { Row } from "../components/Row.tsx";
 import { Screen } from "../components/Screen.tsx";
 import { Trace } from "../components/Trace.tsx";
 import { Txt } from "../components/Txt.tsx";
@@ -15,11 +15,10 @@ import { radius, size, space } from "../theme.ts";
 
 export interface AccountScreenProps {
   onSign: (mode: SignMode) => void;
-  onOpenAddress: () => void;
-  onDelete: () => void;
+  onOpenSettings: () => void;
 }
 
-export function AccountScreen({ onSign, onOpenAddress, onDelete }: AccountScreenProps) {
+export function AccountScreen({ onSign, onOpenSettings }: AccountScreenProps) {
   const { t, accounts } = useUi();
   const stored = useStored();
   const session = sessionOf(stored);
@@ -29,10 +28,7 @@ export function AccountScreen({ onSign, onOpenAddress, onDelete }: AccountScreen
       hasTabs
       footer={
         session ? (
-          <>
-            <Button label={t.signOut} variant="second" icon="logout" onPress={() => void accounts.signOut()} />
-            <Button label={t.deleteAccount} variant="danger" onPress={onDelete} />
-          </>
+          <Button label={t.signOut} variant="second" icon="logout" onPress={() => void accounts.signOut()} />
         ) : (
           <>
             <Button label={t.newAccount} onPress={() => onSign("signup")} />
@@ -48,11 +44,7 @@ export function AccountScreen({ onSign, onOpenAddress, onDelete }: AccountScreen
         {session ? t.pseudoSigns : t.accountOut}
       </Txt>
       {session && <Streets pseudo={session.pseudo} />}
-      <Txt variant="detail" isStrong>
-        {t.accountServer}
-      </Txt>
-      <Txt tone="textDim">{stored.server && hostOf(stored.server)}</Txt>
-      <Button label={t.accountChange} variant="second" onPress={onOpenAddress} />
+      <Row icon="sliders" title={t.settingsTitle} detail={t.settingsSummary} onPress={onOpenSettings} />
     </Screen>
   );
 }

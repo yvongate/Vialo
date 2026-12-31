@@ -131,7 +131,7 @@ Il se saisit dans l'application (« Mot de passe oublié »), sert une fois, pen
 codes faux. Le nouveau mot de passe ferme les sessions déjà ouvertes du compte. La base ne garde que l'empreinte du
 code.
 
-« Supprimer mon compte », dans l'onglet Compte, demande le mot de passe. Les rues en calcul ou faites restent sur la
+« Supprimer mon compte », dans les réglages de l'application, demande le mot de passe. Les rues en calcul ou faites restent sur la
 carte sans pseudo, les rues réservées redeviennent libres et aucune vidéo reçue n'est effacée du serveur. Le
 téléphone efface alors la session, les rues de ce compte et leurs vidéos pas encore envoyées. La copie de la base
 faite avant une mise à jour (`db.sqlite.avant-…`) garde les comptes de ce jour-là.
@@ -153,6 +153,11 @@ vidéos). Les morceaux partent seuls quand le serveur répond, reprennent où il
 et chacun n'est effacé du téléphone qu'une fois reçu en entier. « Mes missions » montre
 l'état de chaque rue filmée. L'envoi continue quand l'application passe à l'arrière-plan ; fermée, elle reprend à
 sa prochaine ouverture.
+
+Les réglages, ouverts depuis l'onglet Compte, réunissent l'adresse du serveur, la langue (français ou anglais), le
+thème (clair ou sombre), les bons gestes, la présentation et les crédits. Sans choix, la langue et le thème sont
+ceux du téléphone ; une autre langue donne le français. La carte suit les mêmes choix ; la caméra et la visite
+restent sombres.
 
 ```sh
 cd front/mobile

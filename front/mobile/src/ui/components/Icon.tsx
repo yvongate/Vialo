@@ -13,6 +13,10 @@ function arc(x: number, y: number, r: number, from: number, to: number): Point[]
   });
 }
 
+/** Un méridien : la moitié de la largeur d'un globe. */
+const ellipse = (x: number, y: number, rx: number, ry: number): Point[] =>
+  circle(x, y, ry).map(([px, py]) => [x + ((px - x) * rx) / ry, py]);
+
 const circle = (x: number, y: number, r: number): Point[] => [
   ...arc(x, y, r, 0, 180),
   ...arc(x, y, r, 180, 360),
@@ -69,6 +73,27 @@ const ICONS = {
     [[14, 4], [5, 4], [5, 20], [14, 20]],
     [[10, 12], [21, 12]],
     [[17, 8], [21, 12], [17, 16]],
+  ],
+  server: [
+    [[4, 4], [20, 4], [20, 10], [4, 10], [4, 4]],
+    [[4, 14], [20, 14], [20, 20], [4, 20], [4, 14]],
+    [[8, 7], [8.1, 7]],
+    [[8, 17], [8.1, 17]],
+  ],
+  globe: [circle(12, 12, 9), ellipse(12, 12, 4, 9), [[3, 12], [21, 12]]],
+  moon: [[...arc(12, 12, 9, 6, 136), ...arc(12, 12, 9, 136, 264), ...arc(18, 6, 7.4, 204, 66)]],
+  info: [circle(12, 12, 9), [[12, 11], [12, 16.5]], [[12, 7.5], [12.1, 7.5]]],
+  sliders: [
+    [[4, 8], [13, 8]],
+    circle(15.5, 8, 2.5),
+    [[18, 8], [20, 8]],
+    [[4, 16], [6, 16]],
+    circle(8.5, 16, 2.5),
+    [[11, 16], [20, 16]],
+  ],
+  lock: [
+    [[5, 11], [19, 11], [19, 20], [5, 20], [5, 11]],
+    [[8, 11], ...arc(12, 8, 4, 180, 360), [16, 11]],
   ],
 } satisfies Record<string, Point[][]>;
 

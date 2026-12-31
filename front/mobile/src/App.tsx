@@ -9,7 +9,19 @@ import { createAccounts } from "./logic/accounts.ts";
 import { createApi } from "./logic/api.ts";
 import { toFilm } from "./logic/format.ts";
 import { createMissions } from "./logic/missions.ts";
-import { back, openOver, type Route, showTab, type SignMode, startRoute, type Tab } from "./logic/navigation.ts";
+import {
+  back,
+  closeOver as closed,
+  openAbove,
+  openOver,
+  type Over,
+  type Route,
+  showTab,
+  type SignMode,
+  startRoute,
+  type Tab,
+} from "./logic/navigation.ts";
+import { langOf, themeOf } from "./logic/preferences.ts";
 import { createStore } from "./logic/store.ts";
 import type { Direction } from "./logic/types.ts";
 import { createUploads } from "./logic/uploads.ts";
@@ -17,16 +29,21 @@ import { stateStorage, videoFiles } from "./platform/files.ts";
 import { TabBar } from "./ui/components/TabBar.tsx";
 import { VMark } from "./ui/components/VMark.tsx";
 import { type Ui, UiContext } from "./ui/context.ts";
+import { AboutScreen } from "./ui/screens/AboutScreen.tsx";
 import { AccountScreen } from "./ui/screens/AccountScreen.tsx";
 import { AddressScreen } from "./ui/screens/AddressScreen.tsx";
+import { AppearanceScreen } from "./ui/screens/AppearanceScreen.tsx";
+import { Gestures } from "./ui/screens/BeforeFilming.tsx";
 import { CameraScreen } from "./ui/screens/CameraScreen.tsx";
 import { DeletionScreen } from "./ui/screens/DeletionScreen.tsx";
 import { IntroScreen } from "./ui/screens/IntroScreen.tsx";
+import { LanguageScreen } from "./ui/screens/LanguageScreen.tsx";
 import { MapScreen } from "./ui/screens/MapScreen.tsx";
 import { MissionsScreen } from "./ui/screens/MissionsScreen.tsx";
+import { SettingsScreen } from "./ui/screens/SettingsScreen.tsx";
 import { SignScreen } from "./ui/screens/SignScreen.tsx";
 import { TrackingScreen } from "./ui/screens/TrackingScreen.tsx";
-import { chooseLang, TEXTS } from "./ui/texts.ts";
+import { TEXTS } from "./ui/texts.ts";
 import { fonts, palettes } from "./ui/theme.ts";
 
 export function App() {
@@ -51,8 +68,8 @@ function Splash() {
 }
 
 function Root() {
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
-  const [lang] = useState(() => chooseLang(getLocale()));
+  const phoneScheme = useColorScheme();
+  const [locale] = useState(getLocale);
   const [insets, setInsets] = useState({ top: StatusBar.currentHeight ?? 0, bottom: 0 });
   const [store] = useState(() => createStore(stateStorage));
   const [api] = useState(
@@ -66,9 +83,19 @@ function Root() {
     return startRoute(server, seen.intro);
   });
   const [held, setHeld] = useState(() => store.get().held);
+  const [prefs, setPrefs] = useState(() => store.get().prefs);
+  const lang = langOf(prefs, locale);
+  const scheme = themeOf(prefs, phoneScheme);
   const [isVisiting, setVisiting] = useState(false);
 
-  useEffect(() => store.subscribe(() => setHeld(store.get().held)), [store]);
+  useEffect(
+    () =>
+      store.subscribe(() => {
+        setHeld(store.get().held);
+        setPrefs(store.get().prefs);
+      }),
+    [store],
+  );
   useEffect(() => {
     getInsets().then(setInsets, () => {});
   }, []);
@@ -116,6 +143,7 @@ function Root() {
       t: TEXTS[lang],
       lang,
       scheme,
+      locale,
       colors: palettes[scheme],
       insets,
       store,
@@ -125,7 +153,7 @@ function Root() {
       api,
       onBack,
     }),
-    [lang, scheme, insets, store, missions, accounts, uploads, api, onBack],
+    [lang, scheme, locale, insets, store, missions, accounts, uploads, api, onBack],
   );
 
   const { tab, over } = route;
@@ -134,7 +162,8 @@ function Root() {
   const openSign = (mode: SignMode, missionId: string | null) =>
     setRoute(openOver(current.current, { name: "sign", mode, missionId }));
   const signToReserve = (missionId: string) => openSign("signup", missionId);
-  const closeOver = useCallback(() => setRoute({ ...current.current, over: null }), []);
+  const openFromSettings = (next: Over) => setRoute(openAbove(current.current, next));
+  const closeOver = useCallback(() => setRoute(closed(current.current)), []);
   function leaveIntro() {
     try {
       store.markSeen("intro");
@@ -174,9 +203,8 @@ function Root() {
           )}
           {tab === "account" && !over && (
             <AccountScreen
-              onOpenAddress={openAddress}
               onSign={(mode) => openSign(mode, null)}
-              onDelete={() => setRoute(openOver(current.current, { name: "deletion" }))}
+              onOpenSettings={() => setRoute(openOver(current.current, { name: "settings", page: "list" }))}
             />
           )}
           {!isVisitShown && <TabBar tab={tab} badge={toFilm(held)} onSelect={select} />}
@@ -185,6 +213,17 @@ function Root() {
           <View style={[StyleSheet.absoluteFill, { backgroundColor: ui.colors.bg }]}>
             {over.name === "intro" && <IntroScreen onDone={leaveIntro} />}
             {over.name === "address" && <AddressScreen onDone={closeOver} />}
+            {over.name === "settings" && over.page === "list" && (
+              <SettingsScreen onOpen={openFromSettings} onClose={closeOver} />
+            )}
+            {over.name === "settings" && over.page === "language" && <LanguageScreen onClose={closeOver} />}
+            {over.name === "settings" && over.page === "appearance" && (
+              <AppearanceScreen onClose={closeOver} />
+            )}
+            {over.name === "settings" && over.page === "gestures" && (
+              <Gestures title={ui.t.goodHabits} onDone={closeOver} onClose={closeOver} />
+            )}
+            {over.name === "settings" && over.page === "about" && <AboutScreen onClose={closeOver} />}
             {over.name === "sign" && (
               <SignScreen mode={over.mode} missionId={over.missionId} onClose={closeOver} />
             )}

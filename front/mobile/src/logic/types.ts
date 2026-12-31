@@ -1,4 +1,5 @@
 /** Ce que le téléphone garde. Noms et états de docs/contract.yaml. */
+import type { Preferences } from "./preferences.ts";
 
 export type Direction = "out" | "back";
 
@@ -90,4 +91,5 @@ export interface State {
   sent: SentMission[];
   session: Session | null;
   seen: Seen;
+  prefs: Preferences;
 }

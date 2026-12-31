@@ -4,15 +4,18 @@ import { createContext, useContext, useEffect, useState, useSyncExternalStore } 
 import type { Accounts } from "../logic/accounts.ts";
 import type { Api } from "../logic/api.ts";
 import type { Missions } from "../logic/missions.ts";
+import type { Lang, Theme } from "../logic/preferences.ts";
 import type { Store } from "../logic/store.ts";
 import type { Uploads } from "../logic/uploads.ts";
-import type { Lang, Texts } from "./texts.ts";
+import type { Texts } from "./texts.ts";
 import type { Colors } from "./theme.ts";
 
 export interface Ui {
   t: Texts;
   lang: Lang;
-  scheme: "light" | "dark";
+  scheme: Theme;
+  /** La langue réglée sur le téléphone, par exemple `fr-FR`. */
+  locale: string;
   colors: Colors;
   insets: { top: number; bottom: number };
   store: Store;
