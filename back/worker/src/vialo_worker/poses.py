@@ -1,4 +1,8 @@
-"""Étape 3 : position de chaque caméra, échelle en mètres et nuage de points de départ."""
+"""Étape 3 : position de chaque caméra, échelle en mètres et nuage de points de départ.
+
+Si le capteur a lu les images ligne par ligne pendant que la vue glissait, elles sont aussi redressées
+ici : il faut connaître les positions pour savoir de combien.
+"""
 
 import json
 from collections.abc import Callable
@@ -21,9 +25,10 @@ from .geometry import (
     transform,
     unproject,
 )
+from .readout import SPEED_FILE, straighten_images, straighten_maps
 
 NAME = "poses"
-VERSION = 4
+VERSION = 5
 Predictor = Callable[[list[Path]], dict[str, np.ndarray]]
 
 
@@ -39,7 +44,10 @@ class PoseSettings:
 def estimate(
     frames: Path, out: Path, settings: PoseSettings, camera_height_m: float, predict: Predictor
 ) -> dict:
-    """Écrit scene.npz : repère OpenCV d'aplomb, en mètres, sol à Y = 0."""
+    """Écrit scene.npz : repère OpenCV d'aplomb, en mètres, sol à Y = 0.
+
+    Écrit aussi les images et frames.json, comme l'étape précédente, s'il a fallu les redresser.
+    """
     index = json.loads((frames / "frames.json").read_text(encoding="utf-8"))
     images = [frames / f["file"] for f in index]
     raw = predict(images)
@@ -67,9 +75,17 @@ def estimate(
             "no_motion", "La caméra ne se déplace presque pas. Marchez au lieu de pivoter."
         )
 
-    c2w, k_image, depth, k_grid, fixes = refine(
-        images, c2w, k_image, depth, k_grid, settings.alignment
+    speed = np.load(frames / SPEED_FILE)["speed"] if (frames / SPEED_FILE).exists() else None
+    c2w, k_image, depth, k_grid, readout, fixes = refine(
+        images, c2w, k_image, depth, k_grid, settings.alignment, speed
     )
+    if readout:
+        fixes["images_straightened"] = straighten_images(frames, out, index, speed, readout)
+        images = [out / f["file"] for f in index]
+        depth, confidence = (
+            straighten_maps(maps, k_grid, k_image, size, speed, readout)
+            for maps in (depth, confidence)
+        )
 
     world = np.eye(4)
     world[:3, :3] = level_rotation(c2w)

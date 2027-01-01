@@ -16,7 +16,7 @@ from .depth import FILE as DEPTH_FILE
 from .depth import DepthGuide
 
 NAME = "splats"
-VERSION = 4
+VERSION = 5
 SH_C0 = 0.28209479177387814
 CHECK_EVERY = 1_000  # itérations entre deux contrôles de la qualité
 MAX_DROP_DB = 3.0  # au-delà, la scène s'effondre : on garde la meilleure version
@@ -166,6 +166,13 @@ def _neighbour_distance(points: Tensor, voxel: float = 0.1) -> Tensor:
     return voxel / torch.sqrt(counts[inverse].float())
 
 
+def filmed(image: Tensor, item: dict) -> Tensor:
+    """Une image redressée sans ses bords, que le capteur n'a pas filmés (voir `readout`)."""
+    height, width = image.shape[:2]
+    left, top, right, bottom = item.get("filmed", (0, 0, width, height))
+    return image[top:bottom, left:right]
+
+
 def load_images(frames: Path, index: list[dict]) -> Tensor:
     images = []
     for item in index:
@@ -258,8 +265,8 @@ def train(
             for i in watched:
                 view = adjusted_view(w2c[i], pose_deltas[i])
                 image, _ = rasterize(params, view, k, width, height, settings.sh_degree)
-                truth = images[i].to(device).float() / 255
-                scores.append(psnr(expose(image, exposures[i]), truth))
+                truth = filmed(images[i], index[i]).to(device).float() / 255
+                scores.append(psnr(expose(filmed(image, index[i]), exposures[i]), truth))
         return float(np.mean(scores))
 
     best_score, best_step, best = -math.inf, 0, {}
@@ -276,11 +283,11 @@ def train(
         if not order:
             order = [training[i] for i in torch.randperm(len(training)).tolist()]
         i = order.pop()
-        target = images[i].to(device).float() / 255
+        target = filmed(images[i], index[i]).to(device).float() / 255
         degree = min(settings.sh_degree, step // 1000)
         view = adjusted_view(w2c[i], pose_deltas[i])
         image, info = rasterize(params, view, k, width, height, degree)
-        image = expose(image, exposures[i])
+        image = expose(filmed(image, index[i]), exposures[i])
         loss = 0.8 * F.l1_loss(image, target) + 0.2 * (1 - ssim(image, target))
         if settings.depth_weight:
             fade = 0.1 ** (step / settings.iterations)
@@ -330,7 +337,7 @@ def train(
             seen |= info["visible"]
     frozen = {key: value[seen] for key, value in frozen.items()}
     metrics = evaluate(
-        frozen, images, held, final_w2c, k, settings, rasterize, guide, out / "previews"
+        frozen, images, index, held, final_w2c, k, settings, rasterize, guide, out / "previews"
     )
     metrics["psnr_train"] = round(best_score, 2)
     metrics["best_iteration"] = best_step
@@ -354,7 +361,7 @@ def train(
 
 
 def evaluate(
-    params, images, held, w2c, k, settings, rasterize, guide: DepthGuide, previews: Path
+    params, images, index, held, w2c, k, settings, rasterize, guide: DepthGuide, previews: Path
 ) -> dict:
     """Mesure le rendu sur des images jamais vues.
 
@@ -367,9 +374,10 @@ def evaluate(
     raw, aligned, similarity, gaps = [], [], [], []
     shown = set(np.linspace(0, len(held) - 1, 8).astype(int).tolist())  # réparties sur le trajet
     for n, i in enumerate(held):
-        truth = images[i].to(k.device).float() / 255
+        truth = filmed(images[i], index[i]).to(k.device).float() / 255
         with torch.no_grad():
-            raw.append(psnr(rasterize(params, w2c[i], k, width, height, degree)[0], truth))
+            image = rasterize(params, w2c[i], k, width, height, degree)[0]
+            raw.append(psnr(filmed(image, index[i]), truth))
         delta = torch.zeros(6, device=k.device, requires_grad=True)
         exposure = torch.zeros(2, 3, device=k.device, requires_grad=True)
         optimizer = torch.optim.Adam(
@@ -377,7 +385,8 @@ def evaluate(
         )
         for _ in range(settings.align_steps):
             view = adjusted_view(w2c[i], delta)
-            image = expose(rasterize(params, view, k, width, height, degree)[0], exposure)
+            image = rasterize(params, view, k, width, height, degree)[0]
+            image = expose(filmed(image, index[i]), exposure)
             optimizer.zero_grad()
             F.l1_loss(image, truth).backward()
             optimizer.step()
@@ -385,14 +394,15 @@ def evaluate(
             view = adjusted_view(w2c[i], delta)
             image, info = rasterize(params, view, k, width, height, degree)
             gaps.append(guide.gap(i, info["depth"], info["alpha"]))
-            image = expose(image, exposure)
+            image = expose(filmed(image, index[i]), exposure)
             aligned.append(psnr(image, truth))
             similarity.append(float(ssim(image.clamp(0, 1), truth)))
             if n in shown:
                 # Troisième vue : 25 cm à droite et 15 degrés à gauche, comme un visiteur.
                 shift = torch.tensor([0, 0.26, 0, -0.25, 0, 0], device=k.device)
                 aside = rasterize(params, adjusted_view(view, shift), k, width, height, degree)[0]
-                row = torch.cat([truth, image, expose(aside, exposure)], dim=1).clamp(0, 1)
+                aside = expose(filmed(aside, index[i]), exposure)
+                row = torch.cat([truth, image, aside], dim=1).clamp(0, 1)
                 pixels = (row * 255).byte().cpu().numpy()
                 data = cv2.imencode(".jpg", cv2.cvtColor(pixels, cv2.COLOR_RGB2BGR))[1]
                 (previews / f"{i:05d}.jpg").write_bytes(data.tobytes())

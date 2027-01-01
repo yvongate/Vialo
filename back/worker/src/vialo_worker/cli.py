@@ -121,6 +121,8 @@ def reconstruct(
             images, out, pose_settings, height, lambda files: pose_model.predict(files, checkpoint)
         ),
     )
+    if (cameras / "frames.json").exists():
+        images = cameras  # mêmes fichiers, mais redressés
     if until == "poses":
         return
 
@@ -254,7 +256,9 @@ def main() -> None:
         "--depth-checkpoint", type=Path, help="poids du modèle de distances (facultatif)"
     )
     parser.add_argument(
-        "--no-deblur", action="store_true", help="garder le flou des virages, pour comparer"
+        "--no-deblur",
+        action="store_true",
+        help="garder le flou et les déformations des virages, pour comparer",
     )
     args = parser.parse_args()
     if hasattr(sys.stdout, "reconfigure"):

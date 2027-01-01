@@ -2,7 +2,7 @@
 title: "Vialo : architecture du cœur"
 status: final
 created: "2026-12-25"
-updated: "2026-12-30"
+updated: "2027-01-01"
 ---
 
 # Vialo : architecture du cœur
@@ -12,7 +12,7 @@ updated: "2026-12-30"
 - [Context and inherited invariants](#context-and-inherited-invariants) : but, périmètre, contraintes
 - [Design paradigm and boundaries](#design-paradigm-and-boundaries) : les quatre blocs et leurs dépendances
 - [AI and probabilistic boundaries](#ai-and-probabilistic-boundaries) : ce que les modèles décident, contrôles de qualité
-- [Invariants and decisions](#invariants-and-decisions) : règles AD-1 à AD-9
+- [Invariants and decisions](#invariants-and-decisions) : règles AD-1 à AD-9, et AD-17
 - [Consistency conventions](#consistency-conventions) : nommage, formats, repère 3D
 - [Stack](#stack) : versions
 - [Structural seed and operations](#structural-seed-and-operations) : dossiers, états, coûts
@@ -56,7 +56,7 @@ Le worker enchaîne ces étapes. Chacune lit les fichiers des précédentes et �
 ```mermaid
 flowchart LR
   F["frames : choisir les images"] --> D["deblur : enlever le flou"]
-  D --> P["poses : positions et distances"]
+  D --> P["poses : positions, distances, images redressées"]
   P --> C["depth : compléter les distances (facultatif)"]
   C --> G["splats : entraîner la scène"]
   P --> G
@@ -66,7 +66,7 @@ flowchart LR
 ## AI and probabilistic boundaries
 
 - Les modèles produisent seulement les poses, la profondeur et les splats. Du code déterministe décide des états, des coûts et de la publication.
-- La correction du flou n'utilise aucun modèle : elle combine les images voisines de la vidéo et n'invente aucun détail.
+- La correction du flou n'utilise aucun modèle : elle combine les images voisines de la vidéo et n'invente aucun détail. Le redressement des images (AD-17) non plus : il déplace seulement les pixels.
 - Les positions données par le modèle sont ensuite corrigées par le calcul, à partir des détails communs aux images. Un détail sur dix sert seulement à vérifier la correction, qui est refusée si elle n'améliore rien.
 - Le modèle de poses est derrière une interface unique (`pose_model.py`), comme le modèle de distances facultatif (`depth_model.py`) : on peut les remplacer sans toucher au reste.
 - Le worker garde des images hors entraînement et mesure le rendu sur elles. Les seuils de publication seront fixés après le premier essai réel.
@@ -119,8 +119,14 @@ flowchart LR
 ### AD-9 — La netteté se retrouve avant la 3D
 - **Binds:** `back/worker`
 - **Prevents:** une scène floue dans les virages, où toutes les images sont étalées.
-- **Rule:** L'étape `frames` ajoute des images quand la vue tourne vite, et prend à chaque fois la plus nette. L'étape `deblur` corrige ensuite chaque image étalée avec les plus nettes de ses voisines dans la vidéo d'origine. Le flou supposé au départ à une image ne dépasse pas celui que montrent ses contours les plus fins ; la comparaison avec les voisines l'ajuste ensuite. Toutes les étapes suivantes lisent les images corrigées. Un point sur lequel les voisines ne sont pas d'accord (objet qui bouge, reflet) reste comme il a été filmé.
-- **Why:** mesuré sur une vraie vidéo : corriger les images avant l'entraînement rend plus de détails que simuler le flou pendant l'entraînement, et ne l'allonge pas. La durée de pose et le mouvement exact se déduisent des images : une vidéo importée ne les donne pas. La vitesse visible ne suffit pas : sans doute parce que l'objectif du téléphone compense une partie du mouvement, le vrai flou varie du simple au double entre deux images prises à la même vitesse. En supposer trop laisse des traits en écho autour des contours.
+- **Rule:** L'étape `frames` ajoute des images quand la vue tourne vite, et prend à chaque fois la plus nette. L'étape `deblur` corrige ensuite chaque image étalée avec les plus nettes de ses voisines dans la vidéo d'origine. La vitesse de la vue se mesure avec trois images de chaque côté : une main tremble environ dix fois par seconde, et avec une seule image de chaque côté ce mouvement serait lissé. Le flou supposé au départ à une image ne dépasse pas celui que montrent ses contours les plus fins ; la comparaison avec les voisines l'ajuste ensuite. Toutes les étapes suivantes lisent les images corrigées. Un point sur lequel les voisines ne sont pas d'accord (objet qui bouge, reflet) reste comme il a été filmé.
+- **Why:** mesuré sur une vraie vidéo : corriger les images avant l'entraînement rend plus de détails que simuler le flou pendant l'entraînement, et ne l'allonge pas. La durée de pose et le mouvement exact se déduisent des images : une vidéo importée ne les donne pas. La vitesse visible ne suffit pas : sans doute parce que l'objectif du téléphone compense une partie du mouvement, le vrai flou varie du simple au double entre deux images prises à la même vitesse. En supposer trop laisse des traits en écho autour des contours. Vérifié sur dix images d'une vidéo publique, dont le téléphone Android a noté son vrai mouvement : pour un flou moyen de 8,8 pixels, l'erreur est de 4,0 pixels avec une image de chaque côté et de 2,7 avec trois.
+
+### AD-17 — Les images lues ligne par ligne sont redressées
+- **Binds:** `back/worker`
+- **Prevents:** des objets étirés, tassés ou penchés quand la vue tourne vite, donc une scène floue même avec des images nettes.
+- **Rule:** L'étape `deblur` garde la vitesse de la vue dans chaque image. L'étape `poses` s'en sert pour trouver, en même temps que les positions, la durée de lecture du capteur, la même pour toute la vidéo. Cette durée n'est retenue que si elle réduit d'au moins 3 % l'écart sur des détails que le calcul n'a pas vus. Les images et les distances sont alors redressées, comme si tout avait été pris au milieu de la lecture. Les étapes suivantes lisent ces images, et l'entraînement ignore les bords que le capteur n'a pas filmés (`filmed` dans `frames.json`).
+- **Why:** un téléphone lit son image d'un bord à l'autre, souvent en 10 à 30 ms. À 120 degrés par seconde, 15 ms de lecture décalent chaque bord d'environ 26 pixels sur une image large de 1 072, plus que le flou d'une pose courte. La vidéo ne donne pas cette durée. Vérifié sur de vraies images déformées par le calcul : 14,3 ms trouvées pour 15, et aucun changement quand il n'y a rien à redresser. Sur la vidéo Android de AD-9 : 21,7 ms trouvées quand le téléphone en annonce 28,7, et environ la moitié de la déformation enlevée (de 1,0 à 0,5 pixel). Les angles de caméra trouvés restent à un demi-degré de ceux de son gyroscope. Pas encore essayé sur un vrai tour sur soi-même.
 
 ## Consistency conventions
 

@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 import torch
 
-from vialo_worker import deblur, frames
+from vialo_worker import deblur, frames, motion
 from vialo_worker.motion import MotionSettings, Photo, displacement, longest_exposure
+from vialo_worker.readout import SPEED_FILE
 from vialo_worker.restoration import Exposure, RestorationSettings, Stack, View, restore
 
 torch.set_num_threads(1)  # les tests tournent déjà en parallèle
@@ -113,6 +114,53 @@ def test_images_of_a_turn_become_sharp(turn):
         for item in corrected:
             zone = slice(20, 130), edge
             assert gap(folder / "deblur", item, zone) < gap(folder / "frames", item, zone)
+
+
+def test_the_speed_of_the_view_is_kept_for_the_positions(turn):
+    folder, _, index = turn
+    speed = np.load(folder / "deblur" / SPEED_FILE)["speed"]
+    assert len(speed) == len(index)
+    for item, cells in zip(index, speed, strict=True):
+        across, down = cells[2:16, 5:33].reshape(-1, 2).T  # loin de l'écran et des bords
+        if "blur_px" in item:
+            pace = RATE * (place(item["number"] + 1) - place(item["number"] - 1)) / 2
+            assert np.median(across) == pytest.approx(-pace, rel=0.03)
+            assert np.abs(across + pace).max() < 0.15 * pace
+            assert np.abs(down).max() < 0.05 * pace
+    assert not speed[0].any()  # la vue ne bouge pas encore
+
+
+def filmed(places):
+    """Images nettes, prises à ces temps (en secondes) et à ces positions (en pixels)."""
+    return [
+        Photo(time_s, (look(WALL, [place]) + 0.5).astype(np.uint8), MotionSettings())
+        for time_s, place in places
+    ]
+
+
+def middle_speed(photo, around):
+    """Vitesse de la vue vers la droite, loin des bords, en pixels par seconde."""
+    return -2 * np.median(motion.speed(photo, around)[20:-20, 30:-30, 0])  # mesurée en demi-taille
+
+
+def test_a_trembling_hand_is_not_smoothed_away():
+    """Dix allers-retours par seconde, filmés à 30 images par seconde."""
+    pulse = 2 * np.pi * 10
+    times = np.array([0, *deblur.AROUND]) / RATE
+    photo, *around = filmed([(t, 300 + 4 * np.sin(pulse * t + 0.5)) for t in times])
+    true = 4 * pulse * np.cos(0.5)
+    assert middle_speed(photo, around[2:4]) < 0.5 * true  # les deux plus proches
+    assert middle_speed(photo, around) == pytest.approx(0.74 * true, rel=0.05)
+
+
+@pytest.mark.parametrize(
+    "times",
+    [(-0.06, -0.035, 0.03, 0.07), (-0.033, -0.032, 0.001, 0.033), (-0.033, 0.033, 0.033, 0.066)],
+    ids=["irrégulières", "presque en double", "en double"],
+)
+def test_the_speed_is_right_when_images_are_not_evenly_spaced(times):
+    photo, *around = filmed([(t, 300 + 200 * t + 1000 * t**2) for t in (0, *times)])
+    assert middle_speed(photo, around) == pytest.approx(200, rel=0.05)
 
 
 def test_what_moves_on_its_own_is_left_alone(turn):

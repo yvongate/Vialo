@@ -3,6 +3,7 @@
 import gzip
 import itertools
 import json
+import shutil
 import struct
 from pathlib import Path
 
@@ -222,6 +223,49 @@ def test_distances_take_part_in_the_training(trained, tmp_path, monkeypatch):
     assert 0 < train("free", 0.0)["depth_gap_percent"] < 100
 
 
+def test_edges_that_were_never_filmed_are_not_measured(tmp_path):
+    """Le bord d'une image redressée n'a pas été filmé : un rendu juste n'y perd rien."""
+    width, height = 40, 30
+    scene = torch.rand(height, width, 3, generator=torch.Generator().manual_seed(0))
+    photo = (scene * 255).round().byte()
+    photo[:, :3] = 255 - photo[:, :3]
+    flat = torch.ones(height, width)
+    guide = DepthGuide(torch.ones(1, 4, 4), torch.zeros(4, 4, 2))
+
+    def score(item):
+        metrics = splats.evaluate(
+            {}, photo[None], [item], [0], torch.eye(4)[None], torch.eye(3),
+            splats.SplatSettings(align_steps=0),
+            lambda *args: (scene, {"depth": flat, "alpha": flat}),
+            guide, tmp_path / f"previews{len(item)}",
+        )  # fmt: skip
+        return metrics["psnr_holdout_raw"], metrics["psnr_holdout_aligned"]
+
+    assert min(score({"filmed": [3, 0, width, height]})) > 50
+    assert max(score({})) < 25
+
+
+def test_edges_that_were_never_filmed_are_ignored(trained, tmp_path):
+    """Ce qui est écrit sur un bord que le capteur n'a pas filmé ne change rien à la scène."""
+    folder, _ = trained
+    results = []
+    for color in (0, 255):
+        straight, out = tmp_path / f"f{color}", tmp_path / f"s{color}"
+        shutil.copytree(folder / "f", straight)
+        out.mkdir()
+        index = json.loads((straight / "frames.json").read_text())
+        for item in index:
+            image = cv2.imread(str(straight / item["file"]))
+            image[:, :3] = color
+            cv2.imwrite(str(straight / item["file"]), image)
+            item["filmed"] = [3, 0, item["width"], item["height"]]
+        (straight / "frames.json").write_text(json.dumps(index))
+        settings = splats.SplatSettings(iterations=2, align_steps=1)
+        args = straight, folder / "p", out, settings, small_rasterizer, "cpu"
+        results.append(splats.train(*args, use_mcmc=False))
+    assert results[0] == results[1]
+
+
 def test_images_added_in_turns_train_but_are_never_measured(trained, tmp_path):
     folder, _ = trained
     (tmp_path / "f").mkdir()
@@ -315,6 +359,29 @@ def test_worker_refuses_a_bad_scene(tmp_path, monkeypatch):
     assert used == [("deblur", 30_000, 1.0), ("frames", 30_000, 0)]
     assert (report.status, report.code) == ("rejected", "low_quality")
     assert not (tmp_path / "out" / "manifest.json").exists()
+
+
+def test_straightened_images_replace_the_others(tmp_path, monkeypatch):
+    (tmp_path / "in").mkdir()
+    (tmp_path / "in" / "video.mp4").write_bytes(b"video")
+    (tmp_path / "in" / "capture.json").write_text(
+        json.dumps({"schema_version": 1, "capture_id": "00000000-0000-4000-8000-000000000000"})
+    )
+    monkeypatch.setattr(cli, "require_gpu", lambda checkpoint: tmp_path / "pose.pt")
+    monkeypatch.setattr(frames, "extract", lambda *args: {})
+    monkeypatch.setattr(deblur, "sharpen", lambda *args: {})
+    used = []
+    monkeypatch.setattr(splats, "train", lambda images, *args, **kw: used.append(images.name) or {})
+    for straightened in (False, True):
+
+        def estimate(images, out, *args, straightened=straightened):
+            if straightened:
+                (out / "frames.json").write_text("[]")
+            return {}
+
+        monkeypatch.setattr(poses, "estimate", estimate)
+        cli.run(tmp_path / "in", tmp_path / "out", tmp_path / f"work{straightened}")
+    assert used == ["deblur", "poses"]
 
 
 def test_result_replaces_the_previous_one_without_deleting_it(tmp_path, monkeypatch):

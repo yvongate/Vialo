@@ -55,7 +55,7 @@ class Photo:
         count = self.settings.details
         finder = cv2.SIFT_create(count, 3, 0.004, 10, 1.6, enable_precise_upscale=True)
         points, signature = finder.detectAndCompute(cv2.GaussianBlur(self.small, (0, 0), 0.8), None)
-        if signature is None:
+        if not points:  # un mur uni
             return np.zeros((0, 2)), np.zeros((0, 128), np.float32)
         signature = np.sqrt(signature / np.maximum(signature.sum(1, keepdims=True), 1e-9))
         return np.array([p.pt for p in points]), signature.astype(np.float32)
@@ -67,12 +67,41 @@ def pixel_grid(height: int, width: int) -> np.ndarray:
     return np.stack([x, y], axis=-1)
 
 
-def speed(before: Photo, photo: Photo, after: Photo) -> np.ndarray:
-    """Vitesse de chaque point, en pixels par seconde, d'après l'image d'avant et celle d'après."""
-    moved = _flow(photo.small, after.small) - _flow(photo.small, before.small)
+def speed(photo: Photo, around: list[Photo]) -> np.ndarray:
+    """Vitesse de chaque point, en pixels par seconde, d'après les images qui l'entourent.
+
+    Une main tremble environ dix fois par seconde. À 30 images par seconde, avec une seule image de
+    chaque côté, plus de la moitié de ce mouvement se perd, et le flou est mal corrigé.
+    """
+    times = np.array([other.time_s - photo.time_s for other in around])
+    interval = 2 * np.ptp(times) / len(times)  # entre l'image d'avant et celle d'après
+    weights = np.float32(_weights(times / interval))
+    moved = np.zeros((*photo.small.shape, 2), np.float32)
+    for side in (-1, 1):
+        path, reached = None, 1.0
+        for i in np.argsort(np.abs(times)):
+            if side * times[i] > 0:
+                # Le chemin vers une image proche guide le suivant, trop long pour être suivi seul.
+                start = None if path is None else path * np.float32(times[i] / reached)
+                path, reached = _flow(photo.small, around[i].small, start), times[i]
+                moved += weights[i] * path
     overall = _overall(moved, photo.contrast)
     moved = overall + _smooth(moved - overall, photo.contrast, photo.settings)
-    return moved / (after.time_s - before.time_s)
+    return moved / np.float32(interval)
+
+
+def _weights(times: np.ndarray) -> np.ndarray:
+    """Part de chaque chemin dans la vitesse au temps 0, même si elle change d'une image à l'autre."""
+    degrees = np.arange(1, len(times) + 1)
+    # Un chemin est une somme de puissances du temps. Seule la première est la vitesse : elle doit
+    # être exacte, et les autres s'annuler au mieux.
+    powers = times ** degrees[:, None]
+    powers[0] *= 1000
+    # Sans cette prudence, deux images prises presque au même instant auraient des poids énormes.
+    caution = 0.03 * np.eye(len(times))
+    wanted = np.zeros(2 * len(times))
+    wanted[0] = 1000
+    return np.linalg.lstsq(np.r_[powers, caution], wanted, rcond=None)[0]
 
 
 def longest_exposure(photo: Photo, interval_s: float) -> float:
@@ -167,8 +196,8 @@ def seen_from(move: np.ndarray, velocity: np.ndarray) -> np.ndarray:
     return np.where(sane[..., None], fixed, there)
 
 
-def _flow(one: np.ndarray, other: np.ndarray) -> np.ndarray:
-    return cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(one, other, None)
+def _flow(one: np.ndarray, other: np.ndarray, start: np.ndarray | None = None) -> np.ndarray:
+    return cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM).calc(one, other, start)
 
 
 def _smooth(field: np.ndarray, weight: np.ndarray, settings: MotionSettings) -> np.ndarray:

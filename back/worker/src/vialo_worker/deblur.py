@@ -3,6 +3,8 @@
 Quand le téléphone tourne, toutes ses images sont étalées de plusieurs pixels, même la plus nette.
 Celles qui l'entourent dans la vidéo montrent la même chose, étalée autrement : elles servent à
 retrouver l'image nette. Une image sans flou est gardée telle quelle.
+
+La vitesse mesurée dans chaque image corrigée est gardée : l'étape des poses en a besoin.
 """
 
 import json
@@ -19,12 +21,14 @@ import torch
 
 from .frames import MOTION_FILE
 from .motion import MotionSettings, Photo, displacement, longest_exposure, seen_from, speed
+from .readout import SPEED_FILE, still
 from .restoration import Exposure, RestorationSettings, Stack, View, restore
 from .video import read_frames, to_upright_rgb, write_jpeg
 
 NAME = "deblur"
-VERSION = 2
+VERSION = 3
 PREVIEW = "nettete.jpg"
+AROUND = (-3, -2, -1, 1, 2, 3)  # images qui servent à mesurer la vitesse de celle du milieu
 
 
 @dataclass(frozen=True)
@@ -51,27 +55,33 @@ def sharpen(
     shutil.copytree(frames / "images", out / "images")
     motion = np.load(frames / MOTION_FILE)
     plan = _plan(index, motion["time_s"], motion["slide"], motion["sharpness"], settings)
-    items = {item["number"]: item for item in index}
-    long_side = max(index[0]["width"], index[0]["height"])
+    ranks = {item["number"]: rank for rank, item in enumerate(index)}
+    size = index[0]["width"], index[0]["height"]
     # La pose dure au plus le temps d'une image.
     longest_s = float(np.median(np.diff(motion["time_s"])))
     exposure = Exposure(settings.exposure_guess * longest_s, longest_s, settings.restoration)
 
+    speeds = still(len(index), size)
     corrected, exposures = [], []
     threads = cv2.getNumThreads()
     cv2.setNumThreads(1)  # chaque image a déjà son propre fil
     try:
         with ThreadPoolExecutor(os.cpu_count()) as pool, torch.inference_mode():
-            for number, photos in _gather(video, plan, long_side, settings.motion):
+            for number, photos in _gather(video, plan, max(size), settings.motion):
                 views = _views(number, plan[number], photos, longest_s, pool)
+                if views:  # la vitesse est mesurée en demi-taille
+                    cells = speeds.shape[2], speeds.shape[1]
+                    speeds[ranks[number]] = 2 * cv2.resize(
+                        views[0].velocity, cells, interpolation=cv2.INTER_AREA
+                    )
                 if len(views) <= settings.min_neighbours:
                     continue
                 stack = Stack(views, settings.restoration, device)
                 exposure.learn(stack)
                 sharp = restore(stack)
-                item = items[number]
+                item = index[ranks[number]]
                 write_jpeg(out / item["file"], (sharp * 255 + 0.5).astype(np.uint8))
-                # Le flou est mesuré en demi-taille.
+                # Le flou aussi.
                 item["blur_px"] = round(2 * float(stack.blur[0].norm(dim=-1).median()), 2)
                 corrected.append(item)
                 exposures.append(1000 * exposure.seconds)
@@ -82,6 +92,7 @@ def sharpen(
         cv2.setNumThreads(threads)
 
     (out / "frames.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
+    np.savez_compressed(out / SPEED_FILE, speed=speeds)
     metrics = {"frames_deblurred": len(corrected), "frames_kept_as_is": len(index) - len(corrected)}
     if corrected:
         _preview(frames, out, corrected)
@@ -104,7 +115,7 @@ def _plan(
     before, after = (np.arange(count) - 2).clip(0), (np.arange(count) + 2).clip(max=count - 1)
     pace = (path[after] - path[before]) / np.maximum(times[after] - times[before], 1e-6)
     longest_s = np.median(np.diff(times))
-    # La vitesse d'une voisine se mesure avec celle d'avant et celle d'après.
+    # La vitesse d'une voisine se mesure au moins avec celle d'avant et celle d'après.
     others = np.arange(1, count - 1)
     plan = {}
     for item in index:
@@ -129,9 +140,8 @@ def _gather(
     video: Path, plan: dict[int, list[int]], long_side: int, settings: MotionSettings
 ) -> Iterator[tuple[int, dict[int, Photo]]]:
     """Lit la vidéo une fois, et rend chaque image à corriger dès que ses voisines sont lues."""
-    # La vitesse d'une image se mesure avec celle d'avant et celle d'après.
     needed = {
-        number: {n + side for n in (number, *near) for side in (-1, 0, 1)}
+        number: {n + side for n in (number, *near) for side in (0, *AROUND)}
         for number, near in plan.items()
     }
     useful = set().union(*needed.values())
@@ -169,7 +179,9 @@ def _views(
     def measure(number: int) -> None:
         photo = photos[number]
         if photo.velocity is None:
-            photo.velocity = speed(photos[number - 1], photo, photos[number + 1])
+            # Au bord de la vidéo, il en manque : on en garde autant de chaque côté.
+            sides = [s for s in AROUND if {number - s, number + s} <= photos.keys()]
+            photo.velocity = speed(photo, [photos[number + side] for side in sides])
             photo.longest_s = longest_exposure(photo, longest_s)
         _ = photo.details  # calculés ici, une seule fois, puis gardés
 

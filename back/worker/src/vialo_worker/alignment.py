@@ -9,16 +9,21 @@ Les images prises juste l'une après l'autre ne suffisent pas : après un tour c
 les petites erreurs s'ajoutent et la fin ne retombe pas sur le début. On compare donc aussi les
 images éloignées dans le temps qui montrent le même endroit.
 
+Le capteur lit l'image ligne par ligne : plus la vue glisse vite, plus les détails sont décalés (voir
+`readout`). La durée de cette lecture est une inconnue de plus, la même pour toute la vidéo.
+
 Un détail sur dix n'est jamais montré au calcul : il sert à vérifier que la correction est bonne.
 """
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+from .readout import stretch
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,12 @@ class AlignmentSettings:
     turn_tolerance_deg: float = 1.0
     step_tolerance: float = 0.02
     focal_tolerance: float = 0.02
+    # Lecture du capteur, en secondes : au plus le temps d'une image. On n'en tient compte que si elle
+    # décale des détails de contrôle de plus d'un pixel, et si leur écart baisse alors de cette part.
+    # Mesuré pour 15 ms : 4 % dans un virage lent (30 degrés/s), 22 % quatre fois plus vite.
+    longest_readout_s: float = 0.04
+    min_shift_px: float = 1.0
+    min_readout_gain: float = 0.03
     rounds: tuple[int, int] = (10, 20)
     # Portée du recalage des distances, en part de la largeur de l'image.
     reach: float = 0.2
@@ -55,12 +66,15 @@ class Sightings:
     image: np.ndarray
     pixel: np.ndarray  # N x 2, dans l'image entière
     distance: np.ndarray  # selon le modèle, 0 : inconnue
+    stretch: np.ndarray  # N x 2, décalage dû à la lecture, en pixels par seconde de lecture
 
     def pick(self, keep: np.ndarray) -> "Sightings":
         """Garde les détails choisis et les renumérote."""
         rows = keep[self.detail]
         _, detail = np.unique(self.detail[rows], return_inverse=True)
-        return Sightings(detail, self.image[rows], self.pixel[rows], self.distance[rows])
+        return Sightings(
+            detail, self.image[rows], self.pixel[rows], self.distance[rows], self.stretch[rows]
+        )
 
 
 def refine(
@@ -70,12 +84,15 @@ def refine(
     depth: np.ndarray,
     k_grid: np.ndarray,
     settings: AlignmentSettings,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict]:
-    """Rend c2w, k, distances et k_grid corrigés. Inchangés si la correction n'apporte rien.
+    speed: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float, dict]:
+    """Rend c2w, k, distances et k_grid corrigés, inchangés si la correction n'apporte rien. Puis la
+    durée de lecture d'une image, en secondes : 0 s'il n'y a rien à redresser.
 
     `depth` : images x H x W, 0 si inconnue, sur une grille d'intrinsèques `k_grid`.
+    `speed` : vitesse de la vue dans chaque image. Les distances restent celles des images filmées.
     """
-    same = c2w, k, depth, k_grid
+    same = c2w, k, depth, k_grid, 0.0
     height, width = _read_gray(images[0]).shape
     ratio = min(1.0, settings.long_side / max(height, width))
     far = _returns(c2w, k, (width, height), depth, k_grid, settings)
@@ -88,17 +105,30 @@ def refine(
         return *same, metrics
 
     checked = np.random.default_rng(0).random(len(known)) < 0.1
-    fixed_c2w, fixed_k = c2w, k
+    fixed_c2w, fixed_k, readout = c2w, k, 0.0
     # D'abord les détails de distance connue, qui guident bien ; puis tous, jusqu'aux bords.
     for keep, rounds in zip((known & ~checked, ~checked), settings.rounds, strict=True):
+        if speed is not None:
+            seen = _with_stretch(seen, speed, (width, height), readout)
         used = seen.pick(keep)
-        solver = _Solver(used, fixed_c2w, fixed_k, settings, ratio, model=c2w)
-        w2c, focal, points = solver.run(rounds)
-        fixed_c2w, fixed_k = np.linalg.inv(w2c), k.copy()
-        fixed_k[[0, 1], [0, 1]] = focal
+        solver = _Solver(used, fixed_c2w, fixed_k, settings, ratio, c2w, readout)
+        fixed_c2w, fixed_k, readout, points = solver.run(rounds)
     control = seen.pick(checked)
     before = _Solver(control, c2w, k, settings, ratio).errors()
-    after = _Solver(control, fixed_c2w, fixed_k, settings, ratio).errors()
+    after = _Solver(control, fixed_c2w, fixed_k, settings, ratio, readout=readout).errors()
+    if readout:
+        # Le même calcul, comme si toute l'image était prise au même instant.
+        still = replace(used, stretch=np.zeros_like(used.stretch))
+        plain = _Solver(still, fixed_c2w, fixed_k, settings, ratio, c2w).run(settings.rounds[1])
+        plain_errors = _Solver(control, *plain[:2], settings, ratio).errors()
+        shifted = np.linalg.norm(control.stretch, axis=1) * abs(readout) > settings.min_shift_px
+        useful = abs(readout) <= settings.longest_readout_s
+        useful &= shifted.sum() >= 10 * settings.min_shared
+        if useful:
+            gain = 1 - np.median(after[shifted]) / np.median(plain_errors[shifted])
+            useful = gain >= settings.min_readout_gain
+        if not useful:
+            (fixed_c2w, fixed_k, readout, points), after = plain, plain_errors
     metrics |= {
         "position_error_px_before": round(float(np.median(before)), 2),
         "position_error_px": round(float(np.median(after)), 2),
@@ -107,17 +137,18 @@ def refine(
     }
     print(
         f"positions : {len(known)} détails communs, {links} retours au même endroit, écart sur "
-        f"les détails de contrôle {np.median(before):.2f} pixel avant, {np.median(after):.2f} après",
+        f"les détails de contrôle {np.median(before):.2f} pixel avant, {np.median(after):.2f} "
+        f"après, image lue en {1000 * readout:.1f} ms",
         flush=True,
     )
     if np.median(after) >= np.median(before):
         return *same, metrics
-    metrics["positions_corrected"] = True
+    metrics |= {"positions_corrected": True, "readout_ms": round(1000 * readout, 1)}
     fixed_grid = k_grid.copy()
-    fixed_grid[[0, 1], [0, 1]] *= focal / k[[0, 1], [0, 1]]
-    distance = _to_camera(w2c, used.image, points[used.detail])[:, 2]
-    moved = _fit_distances(depth, used, distance, fixed_k, fixed_grid, settings.reach)
-    return fixed_c2w, fixed_k, moved, fixed_grid, metrics
+    fixed_grid[[0, 1], [0, 1]] *= fixed_k[[0, 1], [0, 1]] / k[[0, 1], [0, 1]]
+    distance = _to_camera(np.linalg.inv(fixed_c2w), used.image, points[used.detail])[:, 2]
+    fixed_depth = _fit_distances(depth, used, distance, fixed_k, fixed_grid, settings.reach)
+    return fixed_c2w, fixed_k, fixed_depth, fixed_grid, readout, metrics
 
 
 def _returns(
@@ -206,7 +237,11 @@ def track_details(
     order = np.lexsort((image, groups))
     groups, image, pixel = groups[order], image[order], pixel[order]
     everything = Sightings(
-        np.unique(groups, return_inverse=True)[1], image, pixel, np.zeros(len(pixel))
+        np.unique(groups, return_inverse=True)[1],
+        image,
+        pixel,
+        np.zeros(len(pixel)),
+        np.zeros_like(pixel),
     )
     if not len(pixel):
         return everything, 0
@@ -231,7 +266,7 @@ def _find_details(
     # Sans le dernier réglage, tous les détails sont décalés d'un quart de pixel.
     finder = cv2.SIFT_create(settings.details, 3, 0.02, 10, 1.6, enable_precise_upscale=True)
     points, signature = finder.detectAndCompute(gray, None)
-    if signature is None:
+    if not points:  # un mur uni
         return np.zeros((0, 2)), np.zeros((0, 128), np.float32)
     signature = np.sqrt(signature / np.maximum(signature.sum(1, keepdims=True), 1e-9))
     return (np.array([p.pt for p in points]) + 0.5) / ratio, signature.astype(np.float32)
@@ -254,9 +289,14 @@ def _match(one: tuple, other: tuple, ratio: float, settings: AlignmentSettings) 
     b = best[a]
     if len(a) < settings.min_shared:
         return nothing
-    _, inside = cv2.findFundamentalMat(
-        one[0][a], other[0][b], cv2.USAC_MAGSAC, 1 / ratio, 0.999, 3000
-    )
+
+    def confirmed(method: int) -> np.ndarray | None:
+        return cv2.findFundamentalMat(one[0][a], other[0][b], method, 1 / ratio, 0.999, 3000)[1]
+
+    try:
+        inside = confirmed(cv2.USAC_MAGSAC)
+    except cv2.error:  # erreur d'OpenCV sur de rares paires : la méthode classique les accepte
+        inside = confirmed(cv2.FM_RANSAC)
     if inside is None or inside.sum() < settings.min_shared:
         return nothing
     inside = inside.ravel() > 0
@@ -279,7 +319,18 @@ def _with_distances(
     inside, row, column = _cells(seen, k, k_grid, depth.shape[1:])
     distance = np.zeros(len(seen.detail))
     distance[inside] = depth[seen.image[inside], row[inside], column[inside]]
-    return Sightings(seen.detail, seen.image, seen.pixel, distance)
+    return replace(seen, distance=distance)
+
+
+def _with_stretch(
+    seen: Sightings, speed: np.ndarray, size: tuple[int, int], readout: float
+) -> Sightings:
+    shifts = np.zeros_like(seen.pixel)
+    for i in np.flatnonzero(speed.any(axis=(1, 2, 3))):
+        rows = np.flatnonzero(seen.image == i)
+        if len(rows):
+            shifts[rows] = stretch(speed[i], seen.pixel[rows][:, None], size, readout)[:, 0]
+    return replace(seen, stretch=shifts)
 
 
 def _to_camera(w2c: np.ndarray, image: np.ndarray, points: np.ndarray) -> np.ndarray:
@@ -305,10 +356,12 @@ def _rotations(v: np.ndarray) -> np.ndarray:
 
 
 class _Solver:
-    """Moindres carrés robustes sur les caméras, les détails et la focale, tous ensemble.
+    """Moindres carrés robustes sur les caméras, les détails, la focale et la durée de lecture, tous
+    ensemble.
 
     Un écart aberrant compte peu (loi de Cauchy) : une fausse correspondance ne tire pas la caméra.
-    Les détails sont éliminés du système, bien plus petit ensuite : six inconnues par image.
+    Les détails sont éliminés du système, bien plus petit ensuite : six inconnues par image, et deux
+    communes à toutes (`lens`) : l'allongement de la focale, en logarithme, et la durée de lecture.
     """
 
     def __init__(
@@ -319,10 +372,13 @@ class _Solver:
         settings: AlignmentSettings,
         ratio: float,
         model: np.ndarray | None = None,
+        readout: float = 0.0,
     ) -> None:
         """`c2w` : positions de départ. `model` : celles du modèle, si elles sont différentes."""
         self.seen, self.settings = seen, settings
-        self.focal, self.center = np.full(2, _focal_length(k)), k[:2, 2]
+        self.focal, self.center, self.k = np.full(2, _focal_length(k)), k[:2, 2], k
+        self.lens = np.array([0.0, readout])
+        self.lens_trust = 1 / np.array([settings.focal_tolerance, settings.longest_readout_s]) ** 2
         self.tolerance = settings.pixel_tolerance / ratio
         self.w2c = np.linalg.inv(c2w)
         self.starts = np.flatnonzero(np.diff(seen.detail, prepend=-1))
@@ -342,7 +398,8 @@ class _Solver:
         """Moyenne des positions que donnent les distances connues. Sans distance connue, on en
         essaie plusieurs et on garde la meilleure."""
         seen = self.seen
-        rays = np.c_[(seen.pixel - self.center) / self.focal, np.ones(len(seen.pixel))]
+        pixel = seen.pixel - self.lens[1] * seen.stretch
+        rays = np.c_[(pixel - self.center) / self.focal, np.ones(len(pixel))]
         trust = np.where(self.known, 1, 1e-6)
         points, cost = np.zeros((len(self.starts), 3)), np.full(len(self.starts), np.inf)
         for guess in typical * np.array([0.35, 0.6, 1, 1.7, 3]):
@@ -350,17 +407,18 @@ class _Solver:
             world = (c2w[seen.image, :3, :3] @ local)[..., 0] + c2w[seen.image, :3, 3]
             total = np.add.reduceat(world * trust[:, None], self.starts)
             tried = total / np.add.reduceat(trust, self.starts)[:, None]
-            tried = self._settle(self.w2c, tried, self.focal, 3)
-            new_cost = self._point_costs(self.w2c, tried, self.focal)
+            tried = self._settle(self.w2c, tried, self.lens, 3)
+            new_cost = self._point_costs(self.w2c, tried, self.lens)
             points = np.where((new_cost < cost)[:, None], tried, points)
             cost = np.minimum(cost, new_cost)
         return points
 
-    def _residuals(self, w2c, points, focal):
+    def _residuals(self, w2c, points, lens):
         """Position dans la caméra, et trois écarts réduits : x, y, distance."""
         local = _to_camera(w2c, self.seen.image, points[self.seen.detail])
         z = np.maximum(local[:, 2], 1e-3)
-        pixel = local[:, :2] / z[:, None] * focal + self.center
+        pixel = local[:, :2] / z[:, None] * self.focal * np.exp(lens[0]) + self.center
+        pixel += lens[1] * self.seen.stretch  # où le capteur, qui lit ligne par ligne, l'a vu
         far = np.log(z / self.safe_distance) / self.settings.distance_tolerance
         gaps = np.c_[(pixel - self.seen.pixel) / self.tolerance, np.where(self.known, far, 0)]
         return local, z, gaps
@@ -375,20 +433,20 @@ class _Solver:
         ) / 2  # fmt: skip
         return np.c_[angle, steps[:, :3, 3] - self.model_steps[:, :3, 3]] * self.step_scale, steps
 
-    def _cost(self, w2c, points, focal, stretch) -> float:
+    def _cost(self, w2c, points, lens) -> float:
         steps = (self._step_gaps(w2c)[0] ** 2).sum()
-        focal_cost = (stretch / self.settings.focal_tolerance) ** 2
-        return float(self._point_costs(w2c, points, focal).sum() + steps + focal_cost)
+        lens_cost = (lens**2 * self.lens_trust).sum()
+        return float(self._point_costs(w2c, points, lens).sum() + steps + lens_cost)
 
-    def _point_costs(self, w2c, points, focal) -> np.ndarray:
-        gaps = self._residuals(w2c, points, focal)[2]
+    def _point_costs(self, w2c, points, lens) -> np.ndarray:
+        gaps = self._residuals(w2c, points, lens)[2]
         cost = np.log1p((gaps[:, :2] ** 2).sum(1)) + np.log1p(gaps[:, 2] ** 2)
         return np.add.reduceat(cost, self.starts)
 
-    def _point_equations(self, w2c, points, focal):
+    def _point_equations(self, w2c, points, lens):
         """Dérivées de chaque observation et équations 3 x 3 de chaque détail."""
-        local, z, gaps = self._residuals(w2c, points, focal)
-        rows = len(z)
+        local, z, gaps = self._residuals(w2c, points, lens)
+        rows, focal = len(z), self.focal * np.exp(lens[0])
         to_pixel = np.zeros((rows, 3, 3))
         to_pixel[:, 0, 0], to_pixel[:, 1, 1] = (focal / z[:, None] / self.tolerance).T
         to_pixel[:, 0, 2] = -to_pixel[:, 0, 0] * local[:, 0] / z
@@ -407,13 +465,13 @@ class _Solver:
         diagonal = np.einsum("nii->ni", square)
         return np.linalg.inv(square + (damping * diagonal + 1e-9)[:, :, None] * np.eye(3))
 
-    def _settle(self, w2c, points, focal, rounds: int) -> np.ndarray:
+    def _settle(self, w2c, points, lens, rounds: int) -> np.ndarray:
         """Replace les détails sans toucher aux caméras. Un détail ne bouge que s'il y gagne."""
-        cost = self._point_costs(w2c, points, focal)
+        cost = self._point_costs(w2c, points, lens)
         for _ in range(rounds):
-            *_, square, slope = self._point_equations(w2c, points, focal)
+            *_, square, slope = self._point_equations(w2c, points, lens)
             moved = points - np.einsum("nij,nj->ni", self._damped_inverse(square, 1e-3), slope)
-            new_cost = self._point_costs(w2c, moved, focal)
+            new_cost = self._point_costs(w2c, moved, lens)
             better = new_cost < cost
             points = np.where(better[:, None], moved, points)
             cost = np.where(better, new_cost, cost)
@@ -421,15 +479,14 @@ class _Solver:
 
     def errors(self) -> np.ndarray:
         """Écart de chaque observation, en pixels, caméras figées et détails au mieux."""
-        points = self._settle(self.w2c, self.points, self.focal, 10)
-        gaps = self._residuals(self.w2c, points, self.focal)[2]
+        points = self._settle(self.w2c, self.points, self.lens, 10)
+        gaps = self._residuals(self.w2c, points, self.lens)[2]
         return np.linalg.norm(gaps[:, :2], axis=1) * self.tolerance
 
-    def run(self, rounds: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Rend w2c, focale et position des détails."""
-        w2c, points, stretch = self.w2c, self.points, 0.0
-        count, image = len(w2c), self.seen.image
-        size = 6 * count + 1
+    def run(self, rounds: int) -> tuple[np.ndarray, np.ndarray, float, np.ndarray]:
+        """Rend c2w, k, durée de lecture en secondes et position des détails."""
+        w2c, points, lens = self.w2c, self.points, self.lens
+        count, image, detail = len(w2c), self.seen.image, self.seen.detail
         # Paires d'observations d'un même détail, l'image de gauche avant celle de droite.
         views = np.diff(np.r_[self.starts, len(image)])
         rest = np.repeat(self.starts + views, views) - np.arange(len(image))
@@ -442,40 +499,38 @@ class _Solver:
         block_row, block_column = np.divmod(block[edges], count)
 
         damping, growth = 1e-3, 2
-        cost = self._cost(w2c, points, self.focal, stretch)
+        cost = self._cost(w2c, points, lens)
         for _ in range(rounds):
-            focal = self.focal * np.exp(stretch)
             local, z, gaps, to_pixel, weight, by_point, square, slope = self._point_equations(
-                w2c, points, focal
+                w2c, points, lens
             )
             # Une caméra bouge ainsi : p devient p + rotation x p + translation.
             move = np.concatenate([-_cross(local), np.tile(np.eye(3), (len(z), 1, 1))], axis=2)
             by_camera = to_pixel @ move
-            by_focal = np.zeros((len(z), 3, 1))
-            by_focal[:, :2, 0] = local[:, :2] / z[:, None] * focal / self.tolerance
+            by_lens = np.zeros((len(z), 3, 2))
+            by_lens[:, :2, 0] = local[:, :2] * to_pixel[:, [0, 1], [0, 1]]
+            by_lens[:, :2, 1] = self.seen.stretch / self.tolerance
 
             weighted = (by_camera * weight).transpose(0, 2, 1)
-            weighted_focal = (by_focal * weight).transpose(0, 2, 1)
+            weighted_lens = (by_lens * weight).transpose(0, 2, 1)
             mixed = weighted @ by_point  # caméra-détail
-            focal_mixed = np.add.reduceat(weighted_focal @ by_point, self.starts)
+            lens_mixed = np.add.reduceat(weighted_lens @ by_point, self.starts)
             system = np.zeros((count, 6, count, 6))
-            border = np.zeros((count, 6))
+            border = np.zeros((count, 6, 2))
             gradient = np.zeros((count, 6))
             diagonal = np.zeros((count, 6, 6))
             np.add.at(diagonal, image, weighted @ by_camera)
-            np.add.at(border, image, (weighted @ by_focal)[..., 0])
+            np.add.at(border, image, weighted @ by_lens)
             np.add.at(gradient, image, (weighted @ gaps[:, :, None])[..., 0])
-            corner = float((weighted_focal @ by_focal).sum())
-            corner += 1 / self.settings.focal_tolerance**2
-            focal_gradient = float((weighted_focal @ gaps[:, :, None]).sum())
-            focal_gradient += stretch / self.settings.focal_tolerance**2
+            corner = (weighted_lens @ by_lens).sum(0) + np.diag(self.lens_trust)
+            lens_gradient = np.einsum("nij,nj->i", weighted_lens, gaps) + lens * self.lens_trust
             self._add_steps(w2c, system, diagonal, gradient)
             # La première caméra ne bouge pas : sinon toute la scène pourrait glisser.
             diagonal[0] += 1e9 * np.eye(6)
 
             while damping < 1e8:
                 inverse = self._damped_inverse(square, damping)
-                carried = mixed @ inverse[self.seen.detail]
+                carried = mixed @ inverse[detail]
                 reduced = system.copy()
                 spread = np.arange(count)
                 reduced[spread, :, spread] += diagonal * (1 + damping * np.eye(6))
@@ -484,43 +539,41 @@ class _Solver:
                 off = block_row != block_column
                 reduced[block_column[off], :, block_row[off]] -= shared[off].transpose(0, 2, 1)
                 side, target = border.copy(), gradient.copy()
-                np.add.at(
-                    side, image,
-                    -np.einsum("nij,nj->ni", carried, focal_mixed[self.seen.detail, 0]),
-                )  # fmt: skip
-                np.add.at(target, image, -np.einsum("nij,nj->ni", carried, slope[self.seen.detail]))
-                focal_carried = np.einsum("ni,nij->nj", focal_mixed[:, 0], inverse)
-                full = np.zeros((size, size))
-                full[:-1, :-1] = reduced.reshape(size - 1, size - 1)
-                full[:-1, -1] = full[-1, :-1] = side.ravel()
-                full[-1, -1] = corner * (1 + damping) - (focal_carried * focal_mixed[:, 0]).sum()
-                last = focal_gradient - (focal_carried * slope).sum()
+                np.add.at(side, image, -carried @ lens_mixed[detail].transpose(0, 2, 1))
+                np.add.at(target, image, -np.einsum("nij,nj->ni", carried, slope[detail]))
+                side = side.reshape(-1, 2)
+                lens_carried = lens_mixed @ inverse
+                own = corner * (1 + damping * np.eye(2))
+                own -= np.einsum("nij,nkj->ik", lens_carried, lens_mixed)
+                last = lens_gradient - np.einsum("nij,nj->i", lens_carried, slope)
+                full = np.block([[reduced.reshape(6 * count, -1), side], [side.T, own]])
                 answer = -np.linalg.solve(full, np.r_[target.ravel(), last])
 
-                change = answer[:-1].reshape(count, 6)
+                change, new_lens = answer[:-2].reshape(count, 6), lens + answer[-2:]
                 pull = np.einsum("nij,ni->nj", mixed, change[image])
-                pull = np.add.reduceat(pull, self.starts) + focal_mixed[:, 0] * answer[-1]
+                pull = np.add.reduceat(pull, self.starts)
+                pull += np.einsum("nij,i->nj", lens_mixed, answer[-2:])
                 new_points = points - np.einsum("nij,nj->ni", inverse, slope + pull)
                 turn = _rotations(change[:, :3])
                 new_w2c = w2c.copy()
                 new_w2c[:, :3] = turn @ w2c[:, :3]
                 new_w2c[:, :3, 3] += change[:, 3:]
-                new_stretch = stretch + answer[-1]
-                new_focal = self.focal * np.exp(new_stretch)
                 # Quelques détails partent trop loin et feraient refuser un bon pas des caméras.
-                new_points = self._settle(new_w2c, new_points, new_focal, 2)
-                new_cost = self._cost(new_w2c, new_points, new_focal, new_stretch)
+                new_points = self._settle(new_w2c, new_points, new_lens, 2)
+                new_cost = self._cost(new_w2c, new_points, new_lens)
                 if new_cost < cost:
                     break
                 damping, growth = damping * growth, growth * 2
             else:
                 break  # plus aucun progrès possible
             gain = (cost - new_cost) / cost
-            w2c, points, stretch, cost = new_w2c, new_points, new_stretch, new_cost
+            w2c, points, lens, cost = new_w2c, new_points, new_lens, new_cost
             damping, growth = max(damping / 3, 1e-7), 2
             if gain < 2e-3:
                 break
-        return w2c, self.focal * np.exp(stretch), points
+        k = self.k.copy()
+        k[[0, 1], [0, 1]] = self.focal * np.exp(lens[0])
+        return np.linalg.inv(w2c), k, float(lens[1]), points
 
     def _add_steps(self, w2c, system, diagonal, gradient) -> None:
         """Rappel vers le mouvement du modèle entre deux images successives."""
