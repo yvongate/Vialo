@@ -48,6 +48,18 @@ l'entraînement :
   en PSNR peut venir de là.
 - Le PSNR est mesuré après un léger recalage de la position et de la lumière de chaque image.
 
+## Une vidéo rapide
+
+Une vidéo Android de 14 secondes, filmée vite autour d'un vélo dans un parking. Ce n'est pas un tour sur
+soi-même : le téléphone va et vient. À gauche, ce que le téléphone a filmé ; à droite, le même endroit dans la
+scène 3D. Sur l'image filmée, le flou atteint 37 pixels ; dans la scène, les rayons de la roue sont nets.
+
+![Image filmée à gauche, même endroit dans la scène 3D à droite](docs/images/avant-apres-velo.jpg)
+
+Vidéo « s20-bike » de [Gaussian Splatting on the Move](https://doi.org/10.5281/zenodo.10848124), d'Otto Seiskari
+et Jerry Ylilammi, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr). L'image, recadrée et
+reconstruite par Vialo, reste sous la même licence.
+
 ## Les écrans
 
 ![Six écrans : la carte, une rue à réserver, le tournage, le retour, l'envoi et la visite](docs/images/ecrans.png)

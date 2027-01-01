@@ -1,7 +1,7 @@
 # Projets utilisés
 
 Vialo s'appuie sur les projets ci-dessous. Leur code et leurs poids ne sont pas copiés dans ce dépôt :
-ils sont téléchargés à l'installation. Seuls les polices et les tracés des rues sont copiés.
+ils sont téléchargés à l'installation. Seuls les polices, les tracés des rues et une image d'essai sont copiés.
 
 | Projet | Rôle dans Vialo | Licence |
 |---|---|---|
@@ -32,6 +32,12 @@ ils sont téléchargés à l'installation. Seuls les polices et les tracés des 
 | [expo-background-task](https://github.com/expo/expo/tree/main/packages/expo-background-task) et [expo-task-manager](https://github.com/expo/expo/tree/main/packages/expo-task-manager) | réveil en arrière-plan pour demander ce que deviennent les rues | MIT, © 650 Industries, Inc. |
 | [tus-android-client](https://github.com/tus/tus-android-client) et [tus-java-client](https://github.com/tus/tus-java-client) | envoi de la vidéo avec reprise, dans notre module Kotlin | MIT |
 | [CameraX](https://developer.android.com/media/camera/camerax) | aperçu et enregistrement vidéo, dans notre module Kotlin | Apache 2.0, The Android Open Source Project |
+
+## Vidéo d'essai
+
+| Projet | Rôle dans Vialo | Licence |
+|---|---|---|
+| [Gaussian Splatting on the Move - Smartphone Dataset](https://doi.org/10.5281/zenodo.10848124), d'Otto Seiskari et Jerry Ylilammi | vidéo `s20-bike`, dont est tirée l'image de [README.md](README.md) (recadrée et reconstruite par Vialo) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.fr) ; l'image reste sous la même licence |
 
 ## Polices
 
